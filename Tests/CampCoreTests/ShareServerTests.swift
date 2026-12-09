@@ -104,7 +104,8 @@ import Testing
     @Test func uploadsLandInTheDropFolderAndDownloadBack() async throws {
         let h = try start()
         defer { h.stop() }
-        let key = try #require(URLComponents(url: try #require(h.server.dropURL), resolvingAgainstBaseURL: false)?.queryItems?.first?.value)
+        let dropURL = try #require(h.server.dropURL)
+        let key = try #require(URLComponents(url: dropURL, resolvingAgainstBaseURL: false)?.queryItems?.first?.value)
         let payload = Data((0..<700_000).map { UInt8($0 % 251) })
 
         // Missing the custom header (what a cross-site form would send) is refused.
