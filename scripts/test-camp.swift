@@ -187,6 +187,15 @@ func testTemplateStore() {
     }
 }
 
+func testProjectTemplateEscaping() {
+    print("\n--- Test: Project template escaping ---")
+    assert(ProjectManager.htmlEscaped("<a href=\"x\">Tom & Jerry's</a>") == "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;", "HTML escaping covers & < > \" '")
+    assert(ProjectManager.phpSingleQuoted("it's C:\\temp") == "it\\'s C:\\\\temp", "PHP single-quoted escaping covers ' and \\")
+    for name in ["project-blank.html.tmpl", "project-php.php.tmpl", "project-wordpress.php.tmpl", "project-phpmyadmin.php.tmpl"] {
+        assert((try? TemplateStore.text(name)) != nil, "\(name) is available")
+    }
+}
+
 func testSecrets() {
     print("\n--- Test: Secrets Generator ---")
     do {
@@ -646,6 +655,7 @@ enum CampTests {
         testTemplateStore()
         testSecrets()
         testShellTimeout()
+        testProjectTemplateEscaping()
 
         if unitOnly {
             finish()

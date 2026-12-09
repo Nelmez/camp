@@ -1,0 +1,65 @@
+<?php
+$projectName = '{{PROJECT_NAME_PHP}}';
+$port = {{MARIADB_PORT}};
+$user = 'root';
+$pass = '';
+if (file_exists('{{CONF}}/camp-web.php')) {
+    $campDb = require '{{CONF}}/camp-web.php';
+    $pass = $campDb['password'] ?? '';
+}
+
+$connected = false;
+$error = null;
+if (extension_loaded('mysqli')) {
+    $mysqli = @new mysqli('127.0.0.1', $user, $pass, '', $port);
+    if ($mysqli->connect_error) {
+        $error = $mysqli->connect_error;
+    } else {
+        $connected = true;
+        $mysqli->query("CREATE DATABASE IF NOT EXISTS `wordpress` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        $mysqli->close();
+    }
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><?= htmlspecialchars($projectName) ?> - WordPress Ready</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f8fa; color: #24292f; margin: 0; padding: 40px 20px; display: flex; justify-content: center; }
+        .card { background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); padding: 36px; max-width: 640px; width: 100%; }
+        h1 { margin-top: 0; color: #21759b; font-size: 26px; }
+        .status-badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-bottom: 20px; }
+        .status-ok { background: #dafbe1; color: #1a7f37; }
+        .status-err { background: #ffebe9; color: #cf222e; }
+        .info-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+        .info-table td { padding: 10px 0; border-bottom: 1px solid #eaeef2; font-size: 14px; }
+        .info-table td:first-child { color: #57606a; width: 160px; }
+        .info-table td:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+        .step { background: #f6f8fa; border-left: 4px solid #21759b; padding: 14px 16px; margin-top: 20px; border-radius: 0 6px 6px 0; font-size: 14px; line-height: 1.5; }
+        code { background: #eaeef2; padding: 2px 5px; border-radius: 3px; font-family: ui-monospace, monospace; }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <?php if ($connected): ?>
+            <span class="status-badge status-ok">MariaDB Connected</span>
+        <?php else: ?>
+            <span class="status-badge status-err">Database Not Connected: <?= htmlspecialchars($error ?? 'Unknown error') ?></span>
+        <?php endif; ?>
+        <h1><?= htmlspecialchars($projectName) ?></h1>
+        <p>This project is configured and ready for WordPress.</p>
+        <table class="info-table">
+            <tr><td>Database Host</td><td>127.0.0.1:{{MARIADB_PORT}}</td></tr>
+            <tr><td>Database Name</td><td>wordpress</td></tr>
+            <tr><td>Database User</td><td>root</td></tr>
+            <tr><td>Database Password</td><td>(from Camp Database tab)</td></tr>
+        </table>
+        <div class="step">
+            <strong>Ready to install:</strong> Download WordPress from <a href="https://wordpress.org/download/" target="_blank">wordpress.org</a>, extract files into this project's <code>htdocs</code> directory, and reload this page to start the installation.
+        </div>
+    </div>
+</body>
+</html>
