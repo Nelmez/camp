@@ -68,7 +68,7 @@ struct StackBootstrap {
             "--datadir=\(targetDir.path)",
             "--basedir=\(StackLayout.resolvedPrefix.path)",
             "--auth-root-authentication-method=normal",
-        ])
+        ], timeout: 600)
         if result.status != 0 {
             throw StackError.command("mariadb-install-db", result.combined)
         }
@@ -102,7 +102,8 @@ struct StackBootstrap {
                 "--basedir=\(StackLayout.resolvedPrefix.path)",
                 "--bootstrap",
             ],
-            stdin: sql
+            stdin: sql,
+            timeout: 600
         )
     }
 
@@ -219,7 +220,8 @@ struct StackBootstrap {
                 "--defaults-file=\(myCnf.path)",
                 "--bootstrap",
             ],
-            stdin: sql
+            stdin: sql,
+            timeout: 600
         )
         guard bootstrapResult.status == 0 else {
             throw StackError.command("mariadbd --bootstrap", bootstrapResult.combined)

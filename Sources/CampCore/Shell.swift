@@ -12,12 +12,22 @@ struct ShellResult {
 }
 
 enum Shell {
+    /// How long `run` waits by default before it stops a command.
+    static let defaultTimeout: TimeInterval = 60
+    /// Exit status `run` reports when it had to stop a command (as timeout(1) does).
+    static let timedOutStatus: Int32 = 124
+
+    /// Runs a command and collects its output. A command still running after
+    /// `timeout` seconds gets SIGTERM, then SIGKILL two seconds later, and the
+    /// result has status `timedOutStatus`, so a hung `launchctl` or database
+    /// client cannot stall Camp.
     @discardableResult
     static func run(
         executable: String,
         arguments: [String] = [],
         directory: URL? = nil,
-        stdin: String? = nil
+        stdin: String? = nil,
+        timeout: TimeInterval = defaultTimeout
     ) -> ShellResult {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -29,36 +39,63 @@ enum Shell {
         process.standardOutput = out
         process.standardError = err
         process.standardInput = input
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do {
             try process.run()
         } catch {
             return ShellResult(status: 127, stdout: "", stderr: error.localizedDescription)
         }
-        if let stdin {
-            input.fileHandleForWriting.write(Data(stdin.utf8))
-        }
-        input.fileHandleForWriting.closeFile()
 
         let group = DispatchGroup()
+        let lock = NSLock()
         var outData = Data()
         var errData = Data()
         group.enter()
         DispatchQueue.global().async {
-            outData = out.fileHandleForReading.readDataToEndOfFile()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            lock.lock(); outData = data; lock.unlock()
             group.leave()
         }
         group.enter()
         DispatchQueue.global().async {
-            errData = err.fileHandleForReading.readDataToEndOfFile()
+            let data = err.fileHandleForReading.readDataToEndOfFile()
+            lock.lock(); errData = data; lock.unlock()
             group.leave()
         }
-        process.waitUntilExit()
-        group.wait()
-        return ShellResult(
-            status: process.terminationStatus,
-            stdout: String(data: outData, encoding: .utf8) ?? "",
-            stderr: String(data: errData, encoding: .utf8) ?? ""
-        )
+        if let stdin {
+            // Write off the calling thread: a child that never reads its
+            // input must not block us past the timeout.
+            DispatchQueue.global().async {
+                input.fileHandleForWriting.write(Data(stdin.utf8))
+                input.fileHandleForWriting.closeFile()
+            }
+        } else {
+            input.fileHandleForWriting.closeFile()
+        }
+
+        var timedOut = false
+        if exited.wait(timeout: .now() + timeout) == .timedOut {
+            timedOut = true
+            process.terminate()
+            if exited.wait(timeout: .now() + 2) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                exited.wait()
+            }
+        }
+        // A grandchild that inherited the pipes can keep them open after the
+        // command exits; don't wait on it forever.
+        _ = group.wait(timeout: .now() + 2)
+        lock.lock()
+        let stdoutText = String(data: outData, encoding: .utf8) ?? ""
+        var stderrText = String(data: errData, encoding: .utf8) ?? ""
+        lock.unlock()
+        if timedOut {
+            let name = URL(fileURLWithPath: executable).lastPathComponent
+            stderrText += "\n\(name) did not finish within \(Int(timeout)) seconds and was stopped.\n"
+            return ShellResult(status: timedOutStatus, stdout: stdoutText, stderr: stderrText)
+        }
+        return ShellResult(status: process.terminationStatus, stdout: stdoutText, stderr: stderrText)
     }
 
     @discardableResult
