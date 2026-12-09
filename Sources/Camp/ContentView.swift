@@ -755,6 +755,18 @@ struct SettingsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Toggle("Launch at login", isOn: $model.settings.launchAtLogin)
+            Toggle("Notify me about health alerts", isOn: $model.thresholds.notify)
+            Text("Shows a macOS notification when a service stays busy, uses too much memory, or MariaDB logs a burst of slow queries. The limits are in Health.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Toggle("Record PHP requests (request inspector)", isOn: Binding(
+                get: { model.inspectorEnabled },
+                set: { model.setRequestInspector($0) }
+            ))
+            .disabled(model.busy)
+            Text("Shows PHP requests and their SQL in Requests. Changing this restarts Apache and MariaDB, and pages are a little slower while it is on.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
             Toggle("Standard ports (80, 443, 21)", isOn: $model.settings.usePrivilegedPorts)
                 .disabled(true)
             Text("Camp uses high ports to keep server processes running as your account instead of root.")

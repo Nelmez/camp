@@ -79,7 +79,9 @@ package struct HealthThresholds: Codable, Equatable {
         memoryMB: 1024,
         slowQueries: 5,
         slowQueryWindow: 300,
-        notify: true
+        // Off by default: optional features that act on their own stay off
+        // until someone turns them on in Settings.
+        notify: false
     )
 
     package static let storageKey = "healthThresholds"

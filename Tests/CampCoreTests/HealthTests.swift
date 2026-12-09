@@ -167,9 +167,10 @@ import Testing
     @Test func thresholdsRoundTrip() throws {
         let defaults = try #require(UserDefaults(suiteName: "camp-tests-\(UUID().uuidString)"))
         #expect(HealthThresholds.load(from: defaults) == .standard)
+        #expect(!HealthThresholds.standard.notify)
         var custom = HealthThresholds.standard
         custom.cpuPercent = 150
-        custom.notify = false
+        custom.notify = true
         custom.save(to: defaults)
         #expect(HealthThresholds.load(from: defaults) == custom)
     }
