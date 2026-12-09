@@ -1,4 +1,5 @@
 import SwiftUI
+import CampCore
 
 struct CampApp: App {
     @StateObject private var model = CampModel()

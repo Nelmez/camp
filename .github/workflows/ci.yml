@@ -38,7 +38,10 @@ jobs:
         run: swift build -c release
 
       - name: Unit tests
-        run: ./scripts/test-camp.sh --unit
+        run: swift test
+
+      - name: Compile integration tests
+        run: swiftc -package-name camp -typecheck scripts/test-camp.swift Sources/CampCore/*.swift
 
       - name: Lint shell scripts
         run: |

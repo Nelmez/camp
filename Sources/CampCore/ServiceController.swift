@@ -1,15 +1,15 @@
 import Darwin
 import Foundation
 
-enum CampService: String, CaseIterable, Identifiable {
+package enum CampService: String, CaseIterable, Identifiable {
     case apache
     case mariadb
     case proftpd
 
-    var id: String { rawValue }
-    var label: String { "com.nelmez.camp.\(rawValue)" }
+    package var id: String { rawValue }
+    package var label: String { "com.nelmez.camp.\(rawValue)" }
 
-    var title: String {
+    package var title: String {
         switch self {
         case .apache: return "Apache"
         case .mariadb: return "MariaDB"
@@ -19,42 +19,44 @@ enum CampService: String, CaseIterable, Identifiable {
 
 }
 
-enum ServiceStatus: String {
+package enum ServiceStatus: String {
     case running
     case stopped
 }
 
-struct ServiceMetrics: Codable, Equatable {
-    var cpuPercent: Double
-    var memoryBytes: UInt64
+package struct ServiceMetrics: Codable, Equatable {
+    package var cpuPercent: Double
+    package var memoryBytes: UInt64
 
-    var formattedCPU: String {
+    package var formattedCPU: String {
         String(format: "%.1f%%", cpuPercent)
     }
 
-    var formattedMemory: String {
+    package var formattedMemory: String {
         ByteCountFormatter.string(fromByteCount: Int64(memoryBytes), countStyle: .memory)
     }
 
-    var summary: String {
+    package var summary: String {
         "\(formattedCPU) CPU, \(formattedMemory)"
     }
 }
 
-struct ProcessRow: Equatable {
-    let pid: Int32
-    let ppid: Int32
-    let cpu: Double
-    let rssKB: UInt64
+package struct ProcessRow: Equatable {
+    package let pid: Int32
+    package let ppid: Int32
+    package let cpu: Double
+    package let rssKB: UInt64
 }
 
-struct ServiceState: Equatable {
-    var status: ServiceStatus
-    var pid: pid_t?
+package struct ServiceState: Equatable {
+    package var status: ServiceStatus
+    package var pid: pid_t?
 }
 
-struct ServiceController {
-    func start(_ service: CampService, settings: CampSettings) throws {
+package struct ServiceController {
+    package init() {}
+
+    package func start(_ service: CampService, settings: CampSettings) throws {
         if status(service, settings: settings) == .running {
             return
         }
@@ -85,15 +87,15 @@ struct ServiceController {
         try loadAndStart(service, plist: plist, timeout: service == .mariadb ? 180 : 12, settings: settings)
     }
 
-    func stop(_ service: CampService, settings: CampSettings) {
+    package func stop(_ service: CampService, settings: CampSettings) {
         stopLaunchd(service)
     }
 
-    func status(_ service: CampService, settings: CampSettings) -> ServiceStatus {
+    package func status(_ service: CampService, settings: CampSettings) -> ServiceStatus {
         return launchdStatus(service.label)
     }
 
-    func serviceState(_ service: CampService) -> ServiceState {
+    package func serviceState(_ service: CampService) -> ServiceState {
         let result = Shell.run(executable: "/bin/launchctl", arguments: ["print", "gui/\(getuid())/\(service.label)"])
         guard result.status == 0 && result.stdout.contains("state = running") else {
             return ServiceState(status: .stopped, pid: nil)
@@ -112,17 +114,17 @@ struct ServiceController {
         return ServiceState(status: .running, pid: foundPid)
     }
 
-    func servicePid(_ service: CampService) -> pid_t? {
+    package func servicePid(_ service: CampService) -> pid_t? {
         serviceState(service).pid
     }
 
-    func metrics(for service: CampService) -> ServiceMetrics? {
+    package func metrics(for service: CampService) -> ServiceMetrics? {
         guard let pid = servicePid(service) else { return nil }
         let processes = Self.parseProcessTable()
         return Self.calculateMetrics(for: pid, in: processes)
     }
 
-    func allStatesAndMetrics() -> (states: [CampService: ServiceStatus], metrics: [CampService: ServiceMetrics]) {
+    package func allStatesAndMetrics() -> (states: [CampService: ServiceStatus], metrics: [CampService: ServiceMetrics]) {
         var states = [CampService: ServiceStatus]()
         var pids = [CampService: pid_t]()
         for service in CampService.allCases {
@@ -142,7 +144,7 @@ struct ServiceController {
         return (states, metrics)
     }
 
-    static func parseProcessTable() -> [ProcessRow] {
+    package static func parseProcessTable() -> [ProcessRow] {
         let result = Shell.run(executable: "/bin/ps", arguments: ["-A", "-o", "pid,ppid,%cpu,rss"])
         guard result.status == 0 else { return [] }
         var rows = [ProcessRow]()
@@ -158,7 +160,7 @@ struct ServiceController {
         return rows
     }
 
-    static func calculateMetrics(for rootPid: pid_t, in processes: [ProcessRow]) -> ServiceMetrics {
+    package static func calculateMetrics(for rootPid: pid_t, in processes: [ProcessRow]) -> ServiceMetrics {
         var targetPids = Set<Int32>([rootPid])
         var changed = true
         while changed {
@@ -333,7 +335,7 @@ struct ServiceController {
         (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date) ?? .distantPast
     }
 
-    func tail(_ url: URL, lines: Int = 40) -> String {
+    package func tail(_ url: URL, lines: Int = 40) -> String {
         guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8), !text.isEmpty else {
             return ""
         }

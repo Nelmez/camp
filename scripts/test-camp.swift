@@ -1,7 +1,9 @@
 import Foundation
 import Security
 
-// Self-contained test suite for Camp core components and system integrity.
+// Integration tests for an installed Camp stack (/opt/camp and
+// /Library/Application Support/Camp). Pure-logic unit tests live in
+// Tests/CampCoreTests and run with `swift test`.
 
 var passed = 0
 var failed = 0
@@ -16,220 +18,12 @@ func assert(_ condition: Bool, _ message: String) {
     }
 }
 
-func testCampSettings() {
-    print("\n--- Test: CampSettings ---")
-    var settings = CampSettings.standard
-    assert(settings.apachePort == 8080, "Default Apache port is 8080")
-    assert(settings.mariadbPort == 3306, "Default MariaDB port is 3306")
-    assert(settings.ftpPort == 2121, "Default FTP port is 2121")
-    assert(!settings.bindAllInterfaces, "bindAllInterfaces defaults to false")
 
-    // Validation edge case: duplicate ports
-    settings.apachePort = 3306
-    var threw = false
-    do {
-        _ = try settings.validated()
-    } catch {
-        threw = true
-    }
-    assert(threw, "Rejects duplicate service ports")
 
-    // Validation edge case: privileged ports
-    settings.apachePort = 80
-    settings.mariadbPort = 3306
-    threw = false
-    do {
-        _ = try settings.validated()
-    } catch {
-        threw = true
-    }
-    assert(threw, "Rejects ports below 1024 without usePrivilegedPorts")
 
-    // Validation edge case: out of bounds port
-    settings.apachePort = 70000
-    threw = false
-    do {
-        _ = try settings.validated()
-    } catch {
-        threw = true
-    }
-    assert(threw, "Rejects ports > 65535")
-}
 
-func openTestListener() -> (fd: Int32, port: Int)? {
-    let fd = socket(AF_INET, SOCK_STREAM, 0)
-    guard fd >= 0 else { return nil }
-    guard var addr = PortCheck.ipv4Address(port: 0, host: "127.0.0.1") else {
-        close(fd)
-        return nil
-    }
-    let bound = withUnsafePointer(to: &addr) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-        }
-    }
-    guard bound == 0, listen(fd, 4) == 0 else {
-        close(fd)
-        return nil
-    }
-    var actual = sockaddr_in()
-    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-    let named = withUnsafeMutablePointer(to: &actual) {
-        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-            getsockname(fd, $0, &len)
-        }
-    }
-    guard named == 0 else {
-        close(fd)
-        return nil
-    }
-    return (fd, Int(UInt16(bigEndian: actual.sin_port)))
-}
 
-func testPortCheck() {
-    print("\n--- Test: Port conflict detection ---")
-    var settings = CampSettings.standard
 
-    // Bindings mirror what ConfigWriter renders.
-    let apache = PortCheck.bindings(for: .apache, settings: settings)
-    assert(apache.map(\.port) == [8080, 8443], "Apache needs its HTTP and HTTPS ports")
-    assert(apache.allSatisfy { $0.address == "127.0.0.1" }, "Apache binds loopback by default")
-    assert(PortCheck.bindings(for: .mariadb, settings: settings) == [PortBinding(port: 3306, address: "127.0.0.1", settingName: "MariaDB")], "MariaDB needs its port on the bind address")
-    settings.bindAllInterfaces = true
-    assert(PortCheck.bindings(for: .mariadb, settings: settings).first?.address == "0.0.0.0", "MariaDB binds all interfaces when enabled")
-    assert(PortCheck.bindings(for: .proftpd, settings: settings) == [PortBinding(port: 2121, address: "127.0.0.1", settingName: "FTP")], "ProFTPD always binds loopback")
-    settings.bindAllInterfaces = false
-
-    // lsof -F parsing
-    assert(PortCheck.parseLsof("p4123\ncmysqld\nf21\n") == PortHolder(pid: 4123, command: "mysqld"), "Parses lsof pid and command")
-    assert(PortCheck.parseLsof("p10\ncfirst\nf3\np20\ncsecond\nf4\n") == PortHolder(pid: 10, command: "first"), "Keeps the first process when several listen")
-    assert(PortCheck.parseLsof("p77\n") == PortHolder(pid: 77, command: nil), "Handles a pid with no command")
-    assert(PortCheck.parseLsof("") == nil, "Empty lsof output means no holder")
-
-    // Messages
-    let binding = PortBinding(port: 3306, address: "127.0.0.1", settingName: "MariaDB")
-    let brew = PortConflict(service: .mariadb, binding: binding, holder: PortHolder(pid: 4123, command: "mysqld")).message
-    assert(brew.contains("port 3306") && brew.contains("mysqld (PID 4123)") && brew.contains("MariaDB"), "Message names the port, service and holder: \(brew)")
-    assert(brew.contains("brew services stop mysql"), "Message suggests stopping Homebrew MySQL")
-    assert(brew.contains("MariaDB port in Camp's Settings"), "Message points to the setting to change")
-    let unknown = PortConflict(service: .proftpd, binding: PortBinding(port: 2121, address: "127.0.0.1", settingName: "FTP"), holder: nil).message
-    assert(unknown.contains("port 2121") && unknown.contains("another app"), "Message works without a known holder: \(unknown)")
-
-    // Live check against a real listener in this process.
-    guard let listener = openTestListener() else {
-        assert(false, "Could not open a test listener on 127.0.0.1")
-        return
-    }
-    let busy = PortBinding(port: listener.port, address: "127.0.0.1", settingName: "MariaDB")
-    assert(PortCheck.isInUse(busy), "Detects a port held by a listener (port \(listener.port))")
-    let holder = PortCheck.holder(of: listener.port)
-    assert(holder?.pid == getpid(), "lsof names this process as the holder (got \(String(describing: holder)))")
-    settings.mariadbPort = listener.port
-    let conflict = PortCheck.firstConflict(for: .mariadb, settings: settings, grace: 0)
-    assert(conflict?.binding.port == listener.port, "firstConflict reports the busy MariaDB port")
-    close(listener.fd)
-    assert(!PortCheck.isInUse(busy), "Port is free again after the listener closes")
-    assert(PortCheck.firstConflict(for: .mariadb, settings: settings, grace: 0) == nil, "No conflict once the port is free")
-}
-
-func testTemplateStore() {
-    print("\n--- Test: TemplateStore & Config Rendering ---")
-    let templates = [
-        "my.cnf.tmpl",
-        "php.ini.tmpl",
-        "httpd.conf.tmpl",
-        "proftpd.conf.tmpl",
-        "phpmyadmin.config.inc.php.tmpl",
-        "hello.cgi.tmpl",
-        "index.php.tmpl",
-    ]
-    for tmpl in templates {
-        do {
-            let content = try TemplateStore.text(tmpl)
-            assert(!content.isEmpty, "Template \(tmpl) is readable and non-empty")
-        } catch {
-            assert(false, "Failed to read template \(tmpl): \(error)")
-        }
-    }
-
-    // Verify php.ini template has socket configuration
-    if let phpIni = try? TemplateStore.text("php.ini.tmpl") {
-        assert(phpIni.contains("mysqli.default_socket = \"{{SOCKET}}\""), "php.ini contains mysqli.default_socket")
-        assert(phpIni.contains("pdo_mysql.default_socket = \"{{SOCKET}}\""), "php.ini contains pdo_mysql.default_socket")
-    } else {
-        assert(false, "Could not load php.ini.tmpl")
-    }
-
-    // Verify my.cnf template has skip-name-resolve
-    if let myCnf = try? TemplateStore.text("my.cnf.tmpl") {
-        assert(myCnf.contains("skip-name-resolve"), "my.cnf contains skip-name-resolve")
-        assert(myCnf.contains("[client]"), "my.cnf contains [client] section")
-    } else {
-        assert(false, "Could not load my.cnf.tmpl")
-    }
-
-    // Verify proftpd.conf template directs runtime files to Camp data directories
-    if let proftpd = try? TemplateStore.text("proftpd.conf.tmpl") {
-        assert(proftpd.contains("PidFile \"{{RUN}}/proftpd.pid\""), "proftpd.conf contains PidFile")
-        assert(proftpd.contains("ScoreboardFile \"{{RUN}}/proftpd.scoreboard\""), "proftpd.conf contains ScoreboardFile")
-        assert(proftpd.contains("DelayTable \"{{RUN}}/proftpd.delay\""), "proftpd.conf contains DelayTable")
-        assert(proftpd.contains("TransferLog \"{{LOGS}}/proftpd.xferlog\""), "proftpd.conf contains TransferLog")
-    } else {
-        assert(false, "Could not load proftpd.conf.tmpl")
-    }
-
-    // Verify phpmyadmin.config.inc.php template contains MARIADB_PORT and SOCKET
-    if let pma = try? TemplateStore.text("phpmyadmin.config.inc.php.tmpl") {
-        assert(pma.contains("{{MARIADB_PORT}}"), "phpmyadmin template contains MARIADB_PORT")
-        assert(pma.contains("{{SOCKET}}"), "phpmyadmin template contains SOCKET")
-    } else {
-        assert(false, "Could not load phpmyadmin.config.inc.php.tmpl")
-    }
-}
-
-func testProjectTemplateEscaping() {
-    print("\n--- Test: Project template escaping ---")
-    assert(ProjectManager.htmlEscaped("<a href=\"x\">Tom & Jerry's</a>") == "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;", "HTML escaping covers & < > \" '")
-    assert(ProjectManager.phpSingleQuoted("it's C:\\temp") == "it\\'s C:\\\\temp", "PHP single-quoted escaping covers ' and \\")
-    for name in ["project-blank.html.tmpl", "project-php.php.tmpl", "project-wordpress.php.tmpl", "project-phpmyadmin.php.tmpl"] {
-        assert((try? TemplateStore.text(name)) != nil, "\(name) is available")
-    }
-}
-
-func testSecrets() {
-    print("\n--- Test: Secrets Generator ---")
-    do {
-        let empty = try Secrets.password(length: 0)
-        assert(empty.isEmpty, "Zero length generates empty password")
-
-        let pass20 = try Secrets.password(length: 20)
-        assert(pass20.count == 20, "Generates 20 character password")
-
-        let pass32 = try Secrets.password(length: 32)
-        assert(pass32.count == 32, "Generates 32 character password")
-
-        // Ensure randomness across multiple invocations
-        let anotherPass = try Secrets.password(length: 20)
-        assert(pass20 != anotherPass, "Consecutive generated passwords are distinct")
-    } catch {
-        assert(false, "Secrets generation threw error: \(error)")
-    }
-}
-
-func testShellTimeout() {
-    print("\n--- Test: Shell.run timeout ---")
-    let quick = Shell.run(executable: "/bin/echo", arguments: ["camp"])
-    assert(quick.status == 0 && quick.stdout == "camp\n", "A quick command returns its output")
-
-    let start = Date()
-    let slow = Shell.run(executable: "/bin/sleep", arguments: ["30"], timeout: 1)
-    let elapsed = Date().timeIntervalSince(start)
-    assert(slow.status == Shell.timedOutStatus, "A command past its timeout reports status 124 (got \(slow.status))")
-    assert(elapsed < 10, "A command past its timeout is stopped promptly (took \(Int(elapsed))s)")
-
-    let piped = Shell.run(executable: "/bin/cat", stdin: "hello")
-    assert(piped.stdout == "hello", "stdin reaches the command")
-}
 
 func testCredentialStore() {
     print("\n--- Test: CredentialStore ---")
@@ -646,21 +440,6 @@ func testProjectSystem() {
 @main
 enum CampTests {
     static func main() {
-        // `--unit` runs only the tests that need no installed stack under /opt/camp
-        // and no writable /Library/Application Support/Camp, e.g. on CI runners.
-        let unitOnly = CommandLine.arguments.dropFirst().contains("--unit")
-
-        testCampSettings()
-        testPortCheck()
-        testTemplateStore()
-        testSecrets()
-        testShellTimeout()
-        testProjectTemplateEscaping()
-
-        if unitOnly {
-            finish()
-        }
-
         testCredentialStore()
         testMachOExternalDependencies()
         testStackLayoutAndBinaries()

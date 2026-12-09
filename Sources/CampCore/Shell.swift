@@ -3,26 +3,26 @@ import Foundation
 import LocalAuthentication
 import Security
 
-struct ShellResult {
-    var status: Int32
-    var stdout: String
-    var stderr: String
+package struct ShellResult {
+    package var status: Int32
+    package var stdout: String
+    package var stderr: String
 
-    var combined: String { stdout + stderr }
+    package var combined: String { stdout + stderr }
 }
 
-enum Shell {
+package enum Shell {
     /// How long `run` waits by default before it stops a command.
-    static let defaultTimeout: TimeInterval = 60
+    package static let defaultTimeout: TimeInterval = 60
     /// Exit status `run` reports when it had to stop a command (as timeout(1) does).
-    static let timedOutStatus: Int32 = 124
+    package static let timedOutStatus: Int32 = 124
 
     /// Runs a command and collects its output. A command still running after
     /// `timeout` seconds gets SIGTERM, then SIGKILL two seconds later, and the
     /// result has status `timedOutStatus`, so a hung `launchctl` or database
     /// client cannot stall Camp.
     @discardableResult
-    static func run(
+    package static func run(
         executable: String,
         arguments: [String] = [],
         directory: URL? = nil,
@@ -47,22 +47,28 @@ enum Shell {
             return ShellResult(status: 127, stdout: "", stderr: error.localizedDescription)
         }
 
+        // Collect output as it arrives rather than reading to EOF. A process
+        // started at the same moment on another thread can inherit these pipe
+        // ends and hold them open long after our command exits, so EOF may
+        // come late; the bytes our command wrote are already here by then.
         let group = DispatchGroup()
         let lock = NSLock()
         var outData = Data()
         var errData = Data()
-        group.enter()
-        DispatchQueue.global().async {
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            lock.lock(); outData = data; lock.unlock()
-            group.leave()
+        func collect(_ pipe: Pipe, into append: @escaping (Data) -> Void) {
+            group.enter()
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    group.leave()
+                } else {
+                    lock.lock(); append(chunk); lock.unlock()
+                }
+            }
         }
-        group.enter()
-        DispatchQueue.global().async {
-            let data = err.fileHandleForReading.readDataToEndOfFile()
-            lock.lock(); errData = data; lock.unlock()
-            group.leave()
-        }
+        collect(out) { outData.append($0) }
+        collect(err) { errData.append($0) }
         if let stdin {
             // Write off the calling thread: a child that never reads its
             // input must not block us past the timeout.
@@ -83,9 +89,16 @@ enum Shell {
                 exited.wait()
             }
         }
-        // A grandchild that inherited the pipes can keep them open after the
-        // command exits; don't wait on it forever.
-        _ = group.wait(timeout: .now() + 2)
+        // Wait briefly for EOF, then stop reading: whatever still holds the
+        // pipes open is not our command.
+        if group.wait(timeout: .now() + 0.5) == .timedOut {
+            out.fileHandleForReading.readabilityHandler = nil
+            err.fileHandleForReading.readabilityHandler = nil
+            lock.lock()
+            outData.append(Self.drain(out.fileHandleForReading))
+            errData.append(Self.drain(err.fileHandleForReading))
+            lock.unlock()
+        }
         lock.lock()
         let stdoutText = String(data: outData, encoding: .utf8) ?? ""
         var stderrText = String(data: errData, encoding: .utf8) ?? ""
@@ -98,8 +111,23 @@ enum Shell {
         return ShellResult(status: process.terminationStatus, stdout: stdoutText, stderr: stderrText)
     }
 
+    /// Reads whatever is buffered in a pipe without waiting for more.
+    private static func drain(_ handle: FileHandle) -> Data {
+        let fd = handle.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { return Data() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
     @discardableResult
-    static func stream(
+    package static func stream(
         executable: String,
         arguments: [String] = [],
         onOutput: @escaping (String) -> Void
@@ -136,19 +164,19 @@ enum Shell {
 /// creates would prompt for access after each update. Earlier builds also
 /// wrote to the login Keychain; those items are read once, without any UI, to
 /// migrate them into the file.
-enum CredentialStore {
-    static let service = "com.nelmez.camp"
-    static let databaseAccount = "mariadb-root"
-    static let ftpAccount = "ftp-camp"
-    static let blowfishAccount = "phpmyadmin-blowfish"
+package enum CredentialStore {
+    package static let service = "com.nelmez.camp"
+    package static let databaseAccount = "mariadb-root"
+    package static let ftpAccount = "ftp-camp"
+    package static let blowfishAccount = "phpmyadmin-blowfish"
 
-    static func set(account: String, password: String) throws {
+    package static func set(account: String, password: String) throws {
         var stored = try load()
         stored[account] = password
         try save(stored)
     }
 
-    static func get(account: String) -> String? {
+    package static func get(account: String) -> String? {
         if let stored = try? load(), let value = stored[account], !value.isEmpty {
             return value
         }
@@ -169,14 +197,14 @@ enum CredentialStore {
 
     /// The phpMyAdmin cookie secret, generated and stored on first use so it
     /// stays the same across config rewrites.
-    static func blowfishSecret() throws -> String {
+    package static func blowfishSecret() throws -> String {
         if let existing = get(account: blowfishAccount) { return existing }
         let secret = try Secrets.password(length: 32)
         try set(account: blowfishAccount, password: secret)
         return secret
     }
 
-    static func remove(account: String) throws {
+    package static func remove(account: String) throws {
         var stored = try load()
         guard stored.removeValue(forKey: account) != nil else { return }
         try save(stored)
@@ -250,8 +278,8 @@ enum CredentialStore {
     }
 }
 
-enum Secrets {
-    static func password(length: Int) throws -> String {
+package enum Secrets {
+    package static func password(length: Int) throws -> String {
         let alphabet = Array("ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789")
         guard length > 0 else { return "" }
         let usableByteLimit = 256 - (256 % alphabet.count)

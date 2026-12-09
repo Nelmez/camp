@@ -1,4 +1,5 @@
 import Foundation
+import CampCore
 
 @main
 enum CampMain {

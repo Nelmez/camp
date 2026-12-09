@@ -3,18 +3,18 @@ import Foundation
 
 /// A TCP port a Camp service listens on, with the address it binds and the
 /// name of the field in Settings that controls it.
-struct PortBinding: Equatable {
-    let port: Int
-    let address: String
-    let settingName: String
+package struct PortBinding: Equatable {
+    package let port: Int
+    package let address: String
+    package let settingName: String
 }
 
 /// The process found listening on a port, as reported by lsof.
-struct PortHolder: Equatable {
-    let pid: Int32
-    let command: String?
+package struct PortHolder: Equatable {
+    package let pid: Int32
+    package let command: String?
 
-    var description: String {
+    package var description: String {
         if let command, !command.isEmpty {
             return "\(command) (PID \(pid))"
         }
@@ -22,12 +22,12 @@ struct PortHolder: Equatable {
     }
 }
 
-struct PortConflict: Equatable {
-    let service: CampService
-    let binding: PortBinding
-    let holder: PortHolder?
+package struct PortConflict: Equatable {
+    package let service: CampService
+    package let binding: PortBinding
+    package let holder: PortHolder?
 
-    var message: String {
+    package var message: String {
         let who = holder.map { "by \($0.description)" } ?? "by another app"
         var lines = [
             "\(service.title) can't start because port \(binding.port) is already in use \(who).",
@@ -42,7 +42,7 @@ struct PortConflict: Equatable {
     }
 
     /// Extra advice for well-known servers that commonly collide with Camp.
-    static func hint(for command: String?) -> String? {
+    package static func hint(for command: String?) -> String? {
         guard let name = command?.lowercased(), !name.isEmpty else { return nil }
         if name.hasPrefix("mysqld") || name.hasPrefix("mariadbd") || name == "mysqld_safe" {
             return "This looks like a MySQL or MariaDB server installed outside Camp, for example with Homebrew. "
@@ -61,10 +61,10 @@ struct PortConflict: Equatable {
     }
 }
 
-enum PortCheck {
+package enum PortCheck {
     /// The ports a service will bind, matching what ConfigWriter renders into
     /// httpd.conf, my.cnf and proftpd.conf.
-    static func bindings(for service: CampService, settings: CampSettings) -> [PortBinding] {
+    package static func bindings(for service: CampService, settings: CampSettings) -> [PortBinding] {
         switch service {
         case .apache:
             return [
@@ -81,7 +81,7 @@ enum PortCheck {
     /// Returns the first port the service needs that something else already
     /// holds. A port that is busy is re-checked for up to `grace` seconds, so a
     /// Camp process that is still shutting down after a restart is not reported.
-    static func firstConflict(
+    package static func firstConflict(
         for service: CampService,
         settings: CampSettings,
         grace: TimeInterval = 2
@@ -105,7 +105,7 @@ enum PortCheck {
     /// service's address, or when something already answers on loopback.
     /// The second check catches a server on a different address (for example
     /// a dual-stack IPv6 listener) that would still steal local connections.
-    static func isInUse(_ binding: PortBinding) -> Bool {
+    package static func isInUse(_ binding: PortBinding) -> Bool {
         if !canListen(port: binding.port, address: binding.address) {
             return true
         }
@@ -116,7 +116,7 @@ enum PortCheck {
     /// sockets left in TIME_WAIT by a previous run do not count). Only
     /// EADDRINUSE counts as busy; other errors are left for the service itself
     /// to report.
-    static func canListen(port: Int, address: String) -> Bool {
+    package static func canListen(port: Int, address: String) -> Bool {
         guard var addr = ipv4Address(port: port, host: address) else { return true }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return true }
@@ -138,7 +138,7 @@ enum PortCheck {
     }
 
     /// Non-blocking TCP connect with a short timeout.
-    static func acceptsConnections(port: Int, host: String, timeoutMs: Int32 = 300) -> Bool {
+    package static func acceptsConnections(port: Int, host: String, timeoutMs: Int32 = 300) -> Bool {
         guard var addr = ipv4Address(port: port, host: host) else { return false }
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
@@ -160,7 +160,7 @@ enum PortCheck {
         return soError == 0
     }
 
-    static func ipv4Address(port: Int, host: String) -> sockaddr_in? {
+    package static func ipv4Address(port: Int, host: String) -> sockaddr_in? {
         guard (0...65535).contains(port) else { return nil }
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -173,7 +173,7 @@ enum PortCheck {
     /// Looks up the process listening on a TCP port. lsof only sees other
     /// users' processes when run as root, so this can return nil for a server
     /// started by another account (for example a system LaunchDaemon).
-    static func holder(of port: Int) -> PortHolder? {
+    package static func holder(of port: Int) -> PortHolder? {
         let lsof = "/usr/sbin/lsof"
         guard FileManager.default.isExecutableFile(atPath: lsof) else { return nil }
         let result = Shell.run(executable: lsof, arguments: ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc"])
@@ -183,7 +183,7 @@ enum PortCheck {
     /// Parses `lsof -F pc` output: one `p<pid>` line per process followed by
     /// its `c<command>` line (and possibly `f<fd>` lines). Returns the first
     /// process.
-    static func parseLsof(_ output: String) -> PortHolder? {
+    package static func parseLsof(_ output: String) -> PortHolder? {
         var pid: Int32?
         var command: String?
         scan: for raw in output.split(whereSeparator: \.isNewline) {

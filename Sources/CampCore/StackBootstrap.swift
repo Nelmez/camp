@@ -1,16 +1,18 @@
 import Darwin
 import Foundation
 
-struct BootstrapReport: Equatable {
-    var databasePassword: String?
-    var ftpPassword: String?
+package struct BootstrapReport: Equatable {
+    package var databasePassword: String?
+    package var ftpPassword: String?
 }
 
-struct StackBootstrap {
+package struct StackBootstrap {
+    package init() {}
+
     private let services = ServiceController()
     private let configs = ConfigWriter()
 
-    func run(settings: CampSettings, project: CampProject? = nil) throws -> BootstrapReport {
+    package func run(settings: CampSettings, project: CampProject? = nil) throws -> BootstrapReport {
         guard StackLayout.installed else {
             throw StackError.message("The Camp stack is not installed yet.")
         }
@@ -57,7 +59,7 @@ struct StackBootstrap {
         FileManager.default.fileExists(atPath: StackLayout.mysqlData.appendingPathComponent("mysql").path)
     }
 
-    func installDatabase(datadir: URL? = nil) throws {
+    package func installDatabase(datadir: URL? = nil) throws {
         guard let tool = StackLayout.binary(["bin/mariadb-install-db", "bin/mysql_install_db", "scripts/mariadb-install-db"]) else {
             throw StackError.message("mariadb-install-db is not in the Camp prefix.")
         }
@@ -107,7 +109,7 @@ struct StackBootstrap {
         )
     }
 
-    func waitForDatabase(port: Int) throws {
+    package func waitForDatabase(port: Int) throws {
         // Match the MariaDB launch timeout above so a clean first-run database
         // has enough time to finish InnoDB initialization before Camp gives up.
         let deadline = Date().addingTimeInterval(180)
@@ -150,7 +152,7 @@ struct StackBootstrap {
         result.combined.contains("Access denied") || result.combined.contains("1045")
     }
 
-    func ensureDatabasePassword(port: Int, settings: CampSettings) throws -> String? {
+    package func ensureDatabasePassword(port: Int, settings: CampSettings) throws -> String? {
         let existing = CredentialStore.get(account: CredentialStore.databaseAccount)
         // 1. If existing password already connects over TCP, we are done.
         if let existing, connect(port: port, password: existing, useSocket: false) {

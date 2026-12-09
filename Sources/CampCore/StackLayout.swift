@@ -1,27 +1,27 @@
 import Foundation
 
-enum StackLayout {
+package enum StackLayout {
     /// Compiled prefix. Apache, PHP, and MariaDB mishandle a prefix that contains spaces,
     /// so the binaries live here and `dataRoot/stack` is a symlink to this folder.
-    static let prefix = URL(fileURLWithPath: "/opt/camp", isDirectory: true)
-    static let dataRoot = URL(fileURLWithPath: "/Library/Application Support/Camp", isDirectory: true)
+    package static let prefix = URL(fileURLWithPath: "/opt/camp", isDirectory: true)
+    package static let dataRoot = URL(fileURLWithPath: "/Library/Application Support/Camp", isDirectory: true)
 
-    static var stack: URL { dataRoot.appendingPathComponent("stack", isDirectory: true) }
-    static var htdocs: URL { dataRoot.appendingPathComponent("htdocs", isDirectory: true) }
-    static var conf: URL { dataRoot.appendingPathComponent("conf", isDirectory: true) }
-    static var logs: URL { dataRoot.appendingPathComponent("logs", isDirectory: true) }
-    static var mysqlData: URL { dataRoot.appendingPathComponent("data/mysql", isDirectory: true) }
-    static var ftp: URL { dataRoot.appendingPathComponent("ftp", isDirectory: true) }
-    static var tmp: URL { dataRoot.appendingPathComponent("tmp", isDirectory: true) }
-    static var run: URL { dataRoot.appendingPathComponent("run", isDirectory: true) }
-    static var marker: URL { conf.appendingPathComponent(".bootstrapped") }
-    static var autostart: URL { conf.appendingPathComponent("autostart") }
-    static var credentials: URL { conf.appendingPathComponent(".credentials") }
-    static var mysqlSocket: URL { tmp.appendingPathComponent("mysql.sock") }
-    static var projectsRoot: URL { dataRoot.appendingPathComponent("projects", isDirectory: true) }
-    static var projectsConfig: URL { dataRoot.appendingPathComponent("projects.json") }
+    package static var stack: URL { dataRoot.appendingPathComponent("stack", isDirectory: true) }
+    package static var htdocs: URL { dataRoot.appendingPathComponent("htdocs", isDirectory: true) }
+    package static var conf: URL { dataRoot.appendingPathComponent("conf", isDirectory: true) }
+    package static var logs: URL { dataRoot.appendingPathComponent("logs", isDirectory: true) }
+    package static var mysqlData: URL { dataRoot.appendingPathComponent("data/mysql", isDirectory: true) }
+    package static var ftp: URL { dataRoot.appendingPathComponent("ftp", isDirectory: true) }
+    package static var tmp: URL { dataRoot.appendingPathComponent("tmp", isDirectory: true) }
+    package static var run: URL { dataRoot.appendingPathComponent("run", isDirectory: true) }
+    package static var marker: URL { conf.appendingPathComponent(".bootstrapped") }
+    package static var autostart: URL { conf.appendingPathComponent("autostart") }
+    package static var credentials: URL { conf.appendingPathComponent(".credentials") }
+    package static var mysqlSocket: URL { tmp.appendingPathComponent("mysql.sock") }
+    package static var projectsRoot: URL { dataRoot.appendingPathComponent("projects", isDirectory: true) }
+    package static var projectsConfig: URL { dataRoot.appendingPathComponent("projects.json") }
 
-    static var sharedPhpMyAdmin: URL {
+    package static var sharedPhpMyAdmin: URL {
         let dedicated = dataRoot.appendingPathComponent("phpmyadmin", isDirectory: true)
         if FileManager.default.fileExists(atPath: dedicated.appendingPathComponent("index.php").path) {
             return dedicated
@@ -29,7 +29,7 @@ enum StackLayout {
         return htdocs.appendingPathComponent("phpmyadmin", isDirectory: true)
     }
 
-    static var installed: Bool {
+    package static var installed: Bool {
         binary(["bin/httpd"]) != nil
             && binary(["bin/php"]) != nil
             && binary(["bin/perl"]) != nil
@@ -40,7 +40,7 @@ enum StackLayout {
                 || FileManager.default.fileExists(atPath: htdocs.appendingPathComponent("phpmyadmin/index.php").path))
     }
 
-    static func binary(_ relativePaths: [String]) -> URL? {
+    package static func binary(_ relativePaths: [String]) -> URL? {
         for root in [prefix, stack] {
             for relative in relativePaths {
                 let url = root.appendingPathComponent(relative)
@@ -52,7 +52,7 @@ enum StackLayout {
         return nil
     }
 
-    static func ensureDataDirectories() throws {
+    package static func ensureDataDirectories() throws {
         let manager = FileManager.default
         let directories = [
             htdocs,
@@ -70,7 +70,7 @@ enum StackLayout {
         }
     }
 
-    static var resolvedPrefix: URL {
+    package static var resolvedPrefix: URL {
         if FileManager.default.fileExists(atPath: prefix.appendingPathComponent("bin").path) {
             return prefix
         }
@@ -78,11 +78,11 @@ enum StackLayout {
     }
 }
 
-enum StackError: LocalizedError {
+package enum StackError: LocalizedError {
     case message(String)
     case command(String, String)
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .message(let text):
             return text
@@ -94,8 +94,8 @@ enum StackError: LocalizedError {
     }
 }
 
-enum TemplateStore {
-    static func sourceRoot() -> URL? {
+package enum TemplateStore {
+    package static func sourceRoot() -> URL? {
         if let env = ProcessInfo.processInfo.environment["CAMP_ROOT"] {
             let url = URL(fileURLWithPath: env)
             if FileManager.default.fileExists(atPath: url.appendingPathComponent("scripts/build-stack.sh").path) {
@@ -139,7 +139,7 @@ enum TemplateStore {
         return nil
     }
 
-    static func templates() -> URL? {
+    package static func templates() -> URL? {
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("templates"),
            FileManager.default.fileExists(atPath: bundled.path) {
             return bundled
@@ -149,14 +149,14 @@ enum TemplateStore {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    static func text(_ name: String) throws -> String {
+    package static func text(_ name: String) throws -> String {
         guard let dir = templates() else {
             throw StackError.message("Camp’s config templates were not found.")
         }
         return try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
     }
 
-    static func render(_ name: String, _ values: [String: String]) throws -> String {
+    package static func render(_ name: String, _ values: [String: String]) throws -> String {
         var text = try text(name)
         for (key, value) in values {
             text = text.replacingOccurrences(of: "{{\(key)}}", with: value)

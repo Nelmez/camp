@@ -1,4 +1,5 @@
 import AppKit
+import CampCore
 import SwiftUI
 
 struct ContentView: View {
