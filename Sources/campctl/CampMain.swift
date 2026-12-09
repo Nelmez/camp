@@ -5,7 +5,7 @@ import CampCore
 enum CampMain {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        let commands: Set<String> = ["status", "bootstrap", "rewrite", "start", "stop", "passwords", "project", "projects", "snapshot", "snapshots", "help", "--help", "-h"]
+        let commands: Set<String> = ["status", "bootstrap", "rewrite", "start", "stop", "passwords", "project", "projects", "snapshot", "snapshots", "db", "database", "help", "--help", "-h"]
         if let command = arguments.first, commands.contains(command) {
             runCampCTL(arguments)
         }
@@ -228,13 +228,15 @@ private func runCampCTL(_ arguments: [String]) -> Never {
                 }
             }
             printStatus()
+        case "db", "database":
+            try runDatabaseCommand(Array(arguments.dropFirst()), settings: settings, controller: controller, ensureConfig: { _ = ensureCLIConfig() })
         case "passwords":
             print("database \(CredentialStore.get(account: CredentialStore.databaseAccount) ?? "")")
             print("ftp \(CredentialStore.get(account: CredentialStore.ftpAccount) ?? "")")
         case "help", "--help", "-h":
-            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|snapshot [list|create|restore|delete]")
+            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|snapshot [list|create|restore|delete]|db [list|import|export]")
         default:
-            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|snapshot [list|create|restore|delete]")
+            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|snapshot [list|create|restore|delete]|db [list|import|export]")
         }
     } catch {
         fputs(error.localizedDescription + "\n", stderr)
@@ -336,5 +338,141 @@ private func runSnapshotCommand(_ arguments: [String], settings: CampSettings, c
         print("Deleted snapshot \(snapshot.id) of '\(project.name)'.")
     default:
         print(snapshotUsage)
+private let databaseUsage = """
+usage: Camp db list
+       Camp db import <file.sql|file.sql.gz|file.zip> [--into <database>] [--replace] [--as-in-file] [--entry <name in zip>]
+       Camp db export <database> [<file.sql|file.sql.gz>]
+
+import loads the file into the active project's MariaDB, streaming it, so
+large dumps work. By default everything goes into one database: the one the
+file creates, or one named after the file. --into picks another (created when
+missing), --replace empties it first, and --as-in-file runs the file's own
+CREATE DATABASE/USE lines instead.
+"""
+
+/// `Camp db ...`: list, import and export the active project's databases.
+private func runDatabaseCommand(
+    _ arguments: [String],
+    settings: CampSettings,
+    controller: ServiceController,
+    ensureConfig: () -> Void
+) throws {
+    let sub = arguments.first ?? "list"
+    let rest = Array(arguments.dropFirst())
+
+    func value(of option: String) -> String? {
+        if let inline = rest.first(where: { $0.hasPrefix(option + "=") }) {
+            return String(inline.dropFirst(option.count + 1))
+        }
+        if let index = rest.firstIndex(of: option), index + 1 < rest.count {
+            return rest[index + 1]
+        }
+        return nil
+    }
+    let optionsWithValues: Set<String> = ["--into", "--entry"]
+    var positional: [String] = []
+    var skipNext = false
+    for item in rest {
+        if skipNext { skipNext = false; continue }
+        if optionsWithValues.contains(item) { skipNext = true; continue }
+        if item.hasPrefix("--") { continue }
+        positional.append(item)
+    }
+
+    let transfer = DatabaseTransfer(settings: settings, controller: controller)
+    let showProgress = isatty(STDERR_FILENO) != 0
+    func report(_ progress: DatabaseTransferProgress) {
+        guard showProgress else { return }
+        var line = "\r\u{1B}[K"
+        if let fraction = progress.fraction {
+            line += "\(Int(fraction * 100))%  "
+        }
+        line += progress.summary
+        FileHandle.standardError.write(Data(line.utf8))
+    }
+    func endProgress() {
+        if showProgress { FileHandle.standardError.write(Data("\r\u{1B}[K".utf8)) }
+    }
+
+    switch sub {
+    case "list":
+        ensureConfig()
+        let project = try transfer.prepare()
+        let databases = try transfer.databases()
+        if databases.isEmpty {
+            print("No databases in \(project.name) yet. Import one with: Camp db import <file.sql>")
+        } else {
+            databases.forEach { print($0) }
+        }
+    case "import":
+        guard let path = positional.first else {
+            fputs(databaseUsage + "\n", stderr)
+            exit(1)
+        }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let file = try DumpFile.open(url)
+        let entry = try file.entry(named: value(of: "--entry"))
+        let target: DatabaseImportTarget
+        if rest.contains("--as-in-file") {
+            target = .asInFile
+        } else if let name = value(of: "--into") {
+            target = .database(name)
+        } else {
+            let preview = file.preview(entry: entry)
+            if preview.databases.count > 1 {
+                throw StackError.message(
+                    "\(file.fileName) creates several databases (\(preview.databases.joined(separator: ", "))). "
+                        + "Run it as is with --as-in-file, or pick one database with --into <name>."
+                )
+            }
+            target = .database(preview.suggestedName)
+        }
+        ensureConfig()
+        let project = try transfer.prepare()
+        if case .database(let name) = target {
+            print("Importing \(file.fileName) into database \(name) of \(project.name)…")
+        } else {
+            print("Importing \(file.fileName) into \(project.name)…")
+        }
+        let job = DatabaseTransferJob()
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        interrupt.setEventHandler { job.cancel() }
+        interrupt.resume()
+        defer { endProgress() }
+        let result = try transfer.importDump(
+            file,
+            options: DatabaseImportOptions(target: target, replaceExisting: rest.contains("--replace"), zipEntry: entry?.name),
+            job: job,
+            progress: report
+        )
+        endProgress()
+        let names = result.databases.isEmpty ? "" : " into \(result.databases.joined(separator: ", "))"
+        print("Imported\(names) in \(Int(result.duration.rounded())) s.")
+    case "export":
+        guard let database = positional.first else {
+            fputs(databaseUsage + "\n", stderr)
+            exit(1)
+        }
+        let path = positional.count > 1
+            ? (positional[1] as NSString).expandingTildeInPath
+            : DatabaseTransfer.exportFileName(database: database)
+        let destination = URL(fileURLWithPath: path, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath)).standardizedFileURL
+        ensureConfig()
+        _ = try transfer.prepare()
+        guard try transfer.databases().contains(database) else {
+            throw StackError.message("There is no database named \(database). See them with: Camp db list")
+        }
+        let job = DatabaseTransferJob()
+        signal(SIGINT, SIG_IGN)
+        let interrupt = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        interrupt.setEventHandler { job.cancel() }
+        interrupt.resume()
+        defer { endProgress() }
+        try transfer.export(database, to: destination, job: job, progress: report)
+        endProgress()
+        print("Exported \(database) to \(destination.path).")
+    default:
+        print(databaseUsage)
     }
 }

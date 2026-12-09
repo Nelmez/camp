@@ -36,6 +36,9 @@ struct ContentView: View {
         .sheet(isPresented: $showNewProjectSheet) {
             NewProjectSheet()
         }
+        .sheet(item: $model.importRequest) { request in
+            ImportDatabaseSheet(request: request)
+        }
         .sheet(isPresented: $showProjectSettingsSheet) {
             if let active = model.activeProject {
                 ProjectSettingsSheet(project: active)
@@ -687,6 +690,7 @@ struct DatabaseView: View {
                     Button("Open phpMyAdmin") { model.openAdmin() }
                 }
             }
+            DatabaseTransferSection()
         }
         .formStyle(.grouped)
         .padding(20)
