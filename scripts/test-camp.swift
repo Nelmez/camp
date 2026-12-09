@@ -56,6 +56,82 @@ func testCampSettings() {
     assert(threw, "Rejects ports > 65535")
 }
 
+func openTestListener() -> (fd: Int32, port: Int)? {
+    let fd = socket(AF_INET, SOCK_STREAM, 0)
+    guard fd >= 0 else { return nil }
+    guard var addr = PortCheck.ipv4Address(port: 0, host: "127.0.0.1") else {
+        close(fd)
+        return nil
+    }
+    let bound = withUnsafePointer(to: &addr) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+        }
+    }
+    guard bound == 0, listen(fd, 4) == 0 else {
+        close(fd)
+        return nil
+    }
+    var actual = sockaddr_in()
+    var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let named = withUnsafeMutablePointer(to: &actual) {
+        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            getsockname(fd, $0, &len)
+        }
+    }
+    guard named == 0 else {
+        close(fd)
+        return nil
+    }
+    return (fd, Int(UInt16(bigEndian: actual.sin_port)))
+}
+
+func testPortCheck() {
+    print("\n--- Test: Port conflict detection ---")
+    var settings = CampSettings.standard
+
+    // Bindings mirror what ConfigWriter renders.
+    let apache = PortCheck.bindings(for: .apache, settings: settings)
+    assert(apache.map(\.port) == [8080, 8443], "Apache needs its HTTP and HTTPS ports")
+    assert(apache.allSatisfy { $0.address == "127.0.0.1" }, "Apache binds loopback by default")
+    assert(PortCheck.bindings(for: .mariadb, settings: settings) == [PortBinding(port: 3306, address: "127.0.0.1", settingName: "MariaDB")], "MariaDB needs its port on the bind address")
+    settings.bindAllInterfaces = true
+    assert(PortCheck.bindings(for: .mariadb, settings: settings).first?.address == "0.0.0.0", "MariaDB binds all interfaces when enabled")
+    assert(PortCheck.bindings(for: .proftpd, settings: settings) == [PortBinding(port: 2121, address: "127.0.0.1", settingName: "FTP")], "ProFTPD always binds loopback")
+    settings.bindAllInterfaces = false
+
+    // lsof -F parsing
+    assert(PortCheck.parseLsof("p4123\ncmysqld\nf21\n") == PortHolder(pid: 4123, command: "mysqld"), "Parses lsof pid and command")
+    assert(PortCheck.parseLsof("p10\ncfirst\nf3\np20\ncsecond\nf4\n") == PortHolder(pid: 10, command: "first"), "Keeps the first process when several listen")
+    assert(PortCheck.parseLsof("p77\n") == PortHolder(pid: 77, command: nil), "Handles a pid with no command")
+    assert(PortCheck.parseLsof("") == nil, "Empty lsof output means no holder")
+
+    // Messages
+    let binding = PortBinding(port: 3306, address: "127.0.0.1", settingName: "MariaDB")
+    let brew = PortConflict(service: .mariadb, binding: binding, holder: PortHolder(pid: 4123, command: "mysqld")).message
+    assert(brew.contains("port 3306") && brew.contains("mysqld (PID 4123)") && brew.contains("MariaDB"), "Message names the port, service and holder: \(brew)")
+    assert(brew.contains("brew services stop mysql"), "Message suggests stopping Homebrew MySQL")
+    assert(brew.contains("MariaDB port in Camp's Settings"), "Message points to the setting to change")
+    let unknown = PortConflict(service: .proftpd, binding: PortBinding(port: 2121, address: "127.0.0.1", settingName: "FTP"), holder: nil).message
+    assert(unknown.contains("port 2121") && unknown.contains("another app"), "Message works without a known holder: \(unknown)")
+
+    // Live check against a real listener in this process.
+    guard let listener = openTestListener() else {
+        assert(false, "Could not open a test listener on 127.0.0.1")
+        return
+    }
+    let busy = PortBinding(port: listener.port, address: "127.0.0.1", settingName: "MariaDB")
+    assert(PortCheck.isInUse(busy), "Detects a port held by a listener (port \(listener.port))")
+    let holder = PortCheck.holder(of: listener.port)
+    assert(holder?.pid == getpid(), "lsof names this process as the holder (got \(String(describing: holder)))")
+    settings.mariadbPort = listener.port
+    let conflict = PortCheck.firstConflict(for: .mariadb, settings: settings, grace: 0)
+    assert(conflict?.binding.port == listener.port, "firstConflict reports the busy MariaDB port")
+    close(listener.fd)
+    assert(!PortCheck.isInUse(busy), "Port is free again after the listener closes")
+    assert(PortCheck.firstConflict(for: .mariadb, settings: settings, grace: 0) == nil, "No conflict once the port is free")
+}
+
 func testTemplateStore() {
     print("\n--- Test: TemplateStore & Config Rendering ---")
     let templates = [
@@ -549,6 +625,7 @@ enum CampTests {
         let unitOnly = CommandLine.arguments.dropFirst().contains("--unit")
 
         testCampSettings()
+        testPortCheck()
         testTemplateStore()
         testSecrets()
 
