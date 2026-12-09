@@ -539,240 +539,33 @@ final class ProjectManager {
     }
 
     func provisionTemplate(_ template: ProjectTemplate, for project: CampProject, settings: CampSettings) throws {
-        let htdocs = project.htdocsUrl
-        let projectName = project.name
-        let port = settings.mariadbPort
-
+        let (templateName, fileName): (String, String)
         switch template {
-        case .blank:
-            let html = """
-            <!DOCTYPE html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title>\(projectName) - Camp</title>
-                <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #f6f8fa; color: #24292f; }
-                    .card { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); text-align: center; max-width: 480px; }
-                    h1 { margin-top: 0; color: #0969da; }
-                    p { color: #57606a; line-height: 1.6; }
-                    code { background: #f6f8fa; padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, monospace; }
-                </style>
-            </head>
-            <body>
-                <div class="card">
-                    <h1>\(projectName)</h1>
-                    <p>Your project is ready. Add web files to <code>htdocs</code> to get started.</p>
-                </div>
-            </body>
-            </html>
-            """
-            try html.write(to: htdocs.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
-
-        case .php:
-            let php = """
-            <?php
-            $projectName = "\(projectName)";
-            $phpVersion = phpversion();
-            $serverSoftware = $_SERVER['SERVER_SOFTWARE'] ?? 'Apache';
-            $documentRoot = $_SERVER['DOCUMENT_ROOT'] ?? __DIR__;
-            ?>
-            <!DOCTYPE html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title><?= htmlspecialchars($projectName) ?> - Camp</title>
-                <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f8fa; color: #24292f; margin: 0; padding: 40px 20px; display: flex; justify-content: center; }
-                    .card { background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); padding: 36px; max-width: 600px; width: 100%; }
-                    h1 { margin-top: 0; color: #0969da; font-size: 26px; }
-                    .badge { display: inline-block; background: #dafbe1; color: #1a7f37; padding: 4px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-bottom: 20px; }
-                    .info-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                    .info-table td { padding: 10px 0; border-bottom: 1px solid #eaeef2; font-size: 14px; }
-                    .info-table td:first-child { color: #57606a; width: 140px; }
-                    .info-table td:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-                    .actions { margin-top: 24px; display: flex; gap: 12px; }
-                    .btn { display: inline-block; background: #0969da; color: white; padding: 8px 16px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 500; }
-                    .btn-secondary { background: #f3f4f6; color: #24292f; }
-                </style>
-            </head>
-            <body>
-                <div class="card">
-                    <span class="badge">PHP Running</span>
-                    <h1><?= htmlspecialchars($projectName) ?></h1>
-                    <p>PHP is working properly in this project.</p>
-                    <table class="info-table">
-                        <tr><td>PHP Version</td><td><?= htmlspecialchars($phpVersion) ?></td></tr>
-                        <tr><td>Server</td><td><?= htmlspecialchars($serverSoftware) ?></td></tr>
-                        <tr><td>Document Root</td><td><?= htmlspecialchars($documentRoot) ?></td></tr>
-                    </table>
-                    <div class="actions">
-                        <a href="?phpinfo=1" class="btn btn-secondary">View phpinfo()</a>
-                    </div>
-                    <?php if (isset($_GET['phpinfo'])) { echo '<hr style="margin-top:30px;">'; phpinfo(); } ?>
-                </div>
-            </body>
-            </html>
-            """
-            try php.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
-
-        case .wordpress:
-            let wpIndex = """
-            <?php
-            $projectName = "\(projectName)";
-            $port = \(port);
-            $user = 'root';
-            $pass = '';
-            if (file_exists('/Library/Application Support/Camp/conf/camp-web.php')) {
-                $campDb = require '/Library/Application Support/Camp/conf/camp-web.php';
-                $pass = $campDb['password'] ?? '';
-            }
-
-            $connected = false;
-            $error = null;
-            if (extension_loaded('mysqli')) {
-                $mysqli = @new mysqli('127.0.0.1', $user, $pass, '', $port);
-                if ($mysqli->connect_error) {
-                    $error = $mysqli->connect_error;
-                } else {
-                    $connected = true;
-                    $mysqli->query("CREATE DATABASE IF NOT EXISTS `wordpress` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-                    $mysqli->close();
-                }
-            }
-            ?>
-            <!DOCTYPE html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title><?= htmlspecialchars($projectName) ?> - WordPress Ready</title>
-                <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f8fa; color: #24292f; margin: 0; padding: 40px 20px; display: flex; justify-content: center; }
-                    .card { background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); padding: 36px; max-width: 640px; width: 100%; }
-                    h1 { margin-top: 0; color: #21759b; font-size: 26px; }
-                    .status-badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-bottom: 20px; }
-                    .status-ok { background: #dafbe1; color: #1a7f37; }
-                    .status-err { background: #ffebe9; color: #cf222e; }
-                    .info-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-                    .info-table td { padding: 10px 0; border-bottom: 1px solid #eaeef2; font-size: 14px; }
-                    .info-table td:first-child { color: #57606a; width: 160px; }
-                    .info-table td:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-                    .step { background: #f6f8fa; border-left: 4px solid #21759b; padding: 14px 16px; margin-top: 20px; border-radius: 0 6px 6px 0; font-size: 14px; line-height: 1.5; }
-                    code { background: #eaeef2; padding: 2px 5px; border-radius: 3px; font-family: ui-monospace, monospace; }
-                </style>
-            </head>
-            <body>
-                <div class="card">
-                    <?php if ($connected): ?>
-                        <span class="status-badge status-ok">MariaDB Connected</span>
-                    <?php else: ?>
-                        <span class="status-badge status-err">Database Not Connected: <?= htmlspecialchars($error ?? 'Unknown error') ?></span>
-                    <?php endif; ?>
-                    <h1><?= htmlspecialchars($projectName) ?></h1>
-                    <p>This project is configured and ready for WordPress.</p>
-                    <table class="info-table">
-                        <tr><td>Database Host</td><td>127.0.0.1:\(port)</td></tr>
-                        <tr><td>Database Name</td><td>wordpress</td></tr>
-                        <tr><td>Database User</td><td>root</td></tr>
-                        <tr><td>Database Password</td><td>(from Camp Database tab)</td></tr>
-                    </table>
-                    <div class="step">
-                        <strong>Ready to install:</strong> Download WordPress from <a href="https://wordpress.org/download/" target="_blank">wordpress.org</a>, extract files into this project's <code>htdocs</code> directory, and reload this page to start the installation.
-                    </div>
-                </div>
-            </body>
-            </html>
-            """
-            try wpIndex.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
-
-        case .phpmyadmin:
-            let pmaIndex = """
-            <?php
-            $projectName = "\(projectName)";
-            $port = \(port);
-            $user = 'root';
-            $pass = '';
-            if (file_exists('/Library/Application Support/Camp/conf/camp-web.php')) {
-                $campDb = require '/Library/Application Support/Camp/conf/camp-web.php';
-                $pass = $campDb['password'] ?? '';
-            }
-
-            $connected = false;
-            $version = '';
-            $databases = [];
-            $error = null;
-
-            if (extension_loaded('mysqli')) {
-                $mysqli = @new mysqli('127.0.0.1', $user, $pass, '', $port);
-                if ($mysqli->connect_error) {
-                    $error = $mysqli->connect_error;
-                } else {
-                    $connected = true;
-                    $version = $mysqli->server_info;
-                    if ($res = $mysqli->query("SHOW DATABASES")) {
-                        while ($row = $res->fetch_row()) {
-                            $databases[] = $row[0];
-                        }
-                    }
-                    $mysqli->close();
-                }
-            }
-            ?>
-            <!DOCTYPE html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <title><?= htmlspecialchars($projectName) ?> - phpMyAdmin Test</title>
-                <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f6f8fa; color: #24292f; margin: 0; padding: 40px 20px; display: flex; justify-content: center; }
-                    .card { background: white; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); padding: 36px; max-width: 600px; width: 100%; }
-                    h1 { margin-top: 0; color: #f39c12; font-size: 26px; }
-                    .status-badge { display: inline-block; padding: 4px 10px; border-radius: 20px; font-size: 13px; font-weight: 600; margin-bottom: 20px; }
-                    .status-ok { background: #dafbe1; color: #1a7f37; }
-                    .status-err { background: #ffebe9; color: #cf222e; }
-                    .info-table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-                    .info-table td { padding: 10px 0; border-bottom: 1px solid #eaeef2; font-size: 14px; }
-                    .info-table td:first-child { color: #57606a; width: 160px; }
-                    .info-table td:last-child { font-family: ui-monospace, SFMono-Regular, monospace; }
-                    .btn { display: inline-block; background: #f39c12; color: white; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-size: 14px; font-weight: 600; }
-                    .btn:hover { background: #e67e22; }
-                    ul { margin: 8px 0; padding-left: 20px; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 13px; }
-                </style>
-            </head>
-            <body>
-                <div class="card">
-                    <?php if ($connected): ?>
-                        <span class="status-badge status-ok">MariaDB Connected</span>
-                    <?php else: ?>
-                        <span class="status-badge status-err">MariaDB Error: <?= htmlspecialchars($error ?? 'Unknown error') ?></span>
-                    <?php endif; ?>
-                    <h1><?= htmlspecialchars($projectName) ?></h1>
-                    <p>Database integration and phpMyAdmin test page.</p>
-                    <table class="info-table">
-                        <tr><td>Server Version</td><td><?= htmlspecialchars($version ?: 'N/A') ?></td></tr>
-                        <tr><td>Host & Port</td><td>127.0.0.1:\(port)</td></tr>
-                        <tr><td>Active Databases</td><td><?= count($databases) ?> found</td></tr>
-                    </table>
-                    <?php if (!empty($databases)): ?>
-                        <p><strong>Databases in this project:</strong></p>
-                        <ul>
-                            <?php foreach ($databases as $db): ?>
-                                <li><?= htmlspecialchars($db) ?></li>
-                            <?php endforeach; ?>
-                        </ul>
-                    <?php endif; ?>
-                    <div style="margin-top: 24px;">
-                        <a href="/phpmyadmin/" class="btn">Launch phpMyAdmin &rarr;</a>
-                    </div>
-                </div>
-            </body>
-            </html>
-            """
-            try pmaIndex.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
+        case .blank: (templateName, fileName) = ("project-blank.html.tmpl", "index.html")
+        case .php: (templateName, fileName) = ("project-php.php.tmpl", "index.php")
+        case .wordpress: (templateName, fileName) = ("project-wordpress.php.tmpl", "index.php")
+        case .phpmyadmin: (templateName, fileName) = ("project-phpmyadmin.php.tmpl", "index.php")
         }
+        let text = try TemplateStore.render(templateName, [
+            "PROJECT_NAME_HTML": Self.htmlEscaped(project.name),
+            "PROJECT_NAME_PHP": Self.phpSingleQuoted(project.name),
+            "MARIADB_PORT": String(settings.mariadbPort),
+            "CONF": StackLayout.conf.path,
+        ])
+        try text.write(to: project.htdocsUrl.appendingPathComponent(fileName), atomically: true, encoding: .utf8)
+    }
+
+    static func htmlEscaped(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&#39;")
+    }
+
+    /// Contents for a single-quoted PHP string literal.
+    static func phpSingleQuoted(_ text: String) -> String {
+        text.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "'", with: "\\'")
     }
 }
