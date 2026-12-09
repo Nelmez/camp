@@ -41,6 +41,12 @@ final class CampModel: ObservableObject {
     let shareStore = ShareLinkStore()
     lazy var shareServer: ShareServer = makeShareServer()
 
+    // Database import and export (see DatabaseTransferModel.swift)
+    @Published var databases: [String] = []
+    @Published var importRequest: DatabaseImportRequest?
+    @Published var transfer: DatabaseTransferState?
+    var transferJob: DatabaseTransferJob?
+
     private let controller = ServiceController()
     private var refreshing = false
 
@@ -403,6 +409,15 @@ final class CampModel: ObservableObject {
 
     func openAdmin() {
         open(URL(string: "http://127.0.0.1:\(settings.apachePort)/phpmyadmin/"))
+    }
+
+    func openAdmin(database: String) {
+        var components = URLComponents(string: "http://127.0.0.1:\(settings.apachePort)/phpmyadmin/index.php")
+        components?.queryItems = [
+            URLQueryItem(name: "route", value: "/database/structure"),
+            URLQueryItem(name: "db", value: database),
+        ]
+        open(components?.url)
     }
 
     func revealWebRoot() {
