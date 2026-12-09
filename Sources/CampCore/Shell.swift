@@ -47,22 +47,28 @@ package enum Shell {
             return ShellResult(status: 127, stdout: "", stderr: error.localizedDescription)
         }
 
+        // Collect output as it arrives rather than reading to EOF. A process
+        // started at the same moment on another thread can inherit these pipe
+        // ends and hold them open long after our command exits, so EOF may
+        // come late; the bytes our command wrote are already here by then.
         let group = DispatchGroup()
         let lock = NSLock()
         var outData = Data()
         var errData = Data()
-        group.enter()
-        DispatchQueue.global().async {
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            lock.lock(); outData = data; lock.unlock()
-            group.leave()
+        func collect(_ pipe: Pipe, into append: @escaping (Data) -> Void) {
+            group.enter()
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    group.leave()
+                } else {
+                    lock.lock(); append(chunk); lock.unlock()
+                }
+            }
         }
-        group.enter()
-        DispatchQueue.global().async {
-            let data = err.fileHandleForReading.readDataToEndOfFile()
-            lock.lock(); errData = data; lock.unlock()
-            group.leave()
-        }
+        collect(out) { outData.append($0) }
+        collect(err) { errData.append($0) }
         if let stdin {
             // Write off the calling thread: a child that never reads its
             // input must not block us past the timeout.
@@ -83,9 +89,16 @@ package enum Shell {
                 exited.wait()
             }
         }
-        // A grandchild that inherited the pipes can keep them open after the
-        // command exits; don't wait on it forever.
-        _ = group.wait(timeout: .now() + 2)
+        // Wait briefly for EOF, then stop reading: whatever still holds the
+        // pipes open is not our command.
+        if group.wait(timeout: .now() + 0.5) == .timedOut {
+            out.fileHandleForReading.readabilityHandler = nil
+            err.fileHandleForReading.readabilityHandler = nil
+            lock.lock()
+            outData.append(Self.drain(out.fileHandleForReading))
+            errData.append(Self.drain(err.fileHandleForReading))
+            lock.unlock()
+        }
         lock.lock()
         let stdoutText = String(data: outData, encoding: .utf8) ?? ""
         var stderrText = String(data: errData, encoding: .utf8) ?? ""
@@ -96,6 +109,21 @@ package enum Shell {
             return ShellResult(status: timedOutStatus, stdout: stdoutText, stderr: stderrText)
         }
         return ShellResult(status: process.terminationStatus, stdout: stdoutText, stderr: stderrText)
+    }
+
+    /// Reads whatever is buffered in a pipe without waiting for more.
+    private static func drain(_ handle: FileHandle) -> Data {
+        let fd = handle.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0 else { return Data() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 
     @discardableResult
