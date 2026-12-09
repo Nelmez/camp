@@ -14,6 +14,7 @@ package struct ConfigWriter {
             }
         }
         let values = try baseValues(settings: settings, project: project)
+        try writeInspectorScript()
         try writeFile(StackLayout.conf.appendingPathComponent("my.cnf"), try TemplateStore.render("my.cnf.tmpl", values))
         try writePHPIni(values: values)
         try writeFile(StackLayout.conf.appendingPathComponent("proftpd.conf"), try TemplateStore.render("proftpd.conf.tmpl", values))
@@ -151,7 +152,20 @@ package struct ConfigWriter {
             "LISTEN": "",
             "SSL_VHOST": "",
             "PHPMYADMIN_ALIAS": "",
+            "AUTO_PREPEND": RequestInspector.phpIniLine(enabled: RequestInspector.isEnabled),
+            "GENERAL_LOG": RequestInspector.myCnfLines(enabled: RequestInspector.isEnabled),
         ]
+    }
+
+    /// Writes the request inspector's prepend script while it is on, and
+    /// removes it once it is off.
+    private func writeInspectorScript() throws {
+        let url = RequestInspector.script
+        if RequestInspector.isEnabled {
+            try writeFile(url, try RequestInspector.renderScript())
+        } else if FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
     }
 
     private func listenLines(_ settings: CampSettings) -> String {

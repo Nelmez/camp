@@ -43,7 +43,13 @@ final class CampModel: ObservableObject {
         }
     }
 
+    // Request inspector
+    @Published var inspectorEnabled = RequestInspector.isEnabled
+    @Published var inspectedRequests: [InspectedRequest] = []
+
     private let controller = ServiceController()
+    private var requestsStamp: String?
+    private var loadingRequests = false
     private var refreshing = false
     private var slowLogStamp: String?
     private var pollTask: Task<Void, Never>?
@@ -75,6 +81,7 @@ final class CampModel: ObservableObject {
         if active.features.apache { sections.append(.web) }
         if active.features.mariadb { sections.append(.database) }
         if active.features.ftp { sections.append(.ftp) }
+        if active.features.apache { sections.append(.requests) }
         sections.append(.logs)
         sections.append(.health)
         sections.append(.settings)
@@ -177,6 +184,62 @@ final class CampModel: ObservableObject {
             slowQueries = []
             slowLogStamp = LogFile.stamp(of: SlowQueryLog.file)
             evaluateHealth()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshRequests(force: Bool = false) {
+        guard !loadingRequests else { return }
+        let previous = force ? nil : requestsStamp
+        loadingRequests = true
+        Task.detached {
+            let stamp = [RequestInspector.requestLog, RequestInspector.generalLog]
+                .map { LogFile.stamp(of: $0) ?? "-" }
+                .joined(separator: "|")
+            let loaded: [InspectedRequest]? = stamp != previous ? RequestInspector.load() : nil
+            await MainActor.run {
+                if let loaded {
+                    self.inspectedRequests = loaded
+                    self.requestsStamp = stamp
+                }
+                self.loadingRequests = false
+            }
+        }
+    }
+
+    /// Turns the request inspector on or off, rewrites php.ini and my.cnf,
+    /// and restarts Apache and MariaDB if they are running.
+    func setRequestInspector(_ enabled: Bool) {
+        guard enabled != inspectorEnabled else { return }
+        run {
+            try RequestInspector.setEnabled(enabled)
+            self.inspectorEnabled = enabled
+            try await self.prepareIfNeeded()
+            let snapshot = self.settings
+            let running = [CampService.mariadb, .apache].filter { self.status(for: $0) == .running }
+            for service in running {
+                await Task.detached { ServiceController().stop(service, settings: snapshot) }.value
+                try await Task.detached {
+                    try ServiceController().start(service, settings: snapshot)
+                    if service == .mariadb {
+                        try StackBootstrap().waitForDatabase(port: snapshot.mariadbPort)
+                        _ = try StackBootstrap().ensureDatabasePassword(port: snapshot.mariadbPort, settings: snapshot)
+                    }
+                }.value
+            }
+            self.notice = enabled
+                ? "Request inspector is on. Load a PHP page to see it here."
+                : "Request inspector is off."
+            self.refreshRequests(force: true)
+        }
+    }
+
+    func clearRequests() {
+        do {
+            try RequestInspector.clear()
+            inspectedRequests = []
+            refreshRequests(force: true)
         } catch {
             errorMessage = error.localizedDescription
         }

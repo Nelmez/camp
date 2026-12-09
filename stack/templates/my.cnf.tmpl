@@ -13,6 +13,8 @@ skip-name-resolve
 slow_query_log = 1
 slow_query_log_file = "{{LOGS}}/mariadb-slow.log"
 long_query_time = 1
+# Camp's request inspector turns on the general log.
+{{GENERAL_LOG}}
 
 [client]
 port = {{MARIADB_PORT}}

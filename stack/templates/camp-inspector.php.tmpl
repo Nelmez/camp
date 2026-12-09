@@ -1,0 +1,61 @@
+<?php
+// CAMP-INSPECTOR: Camp's request inspector loads this before every PHP script
+// (auto_prepend_file) while it is turned on. It records timing and headers
+// for Camp and never changes the response. Turn it off in Camp to remove it.
+if (PHP_SAPI !== 'cli' && !defined('CAMP_INSPECTOR')) {
+    define('CAMP_INSPECTOR', 1);
+    $campInspectorSkip = '{{SKIP}}';
+    $campInspectorScript = isset($_SERVER['SCRIPT_FILENAME']) ? (string) $_SERVER['SCRIPT_FILENAME'] : '';
+    if ($campInspectorSkip === '' || strpos($campInspectorScript, $campInspectorSkip) !== 0) {
+        register_shutdown_function(static function () {
+            try {
+                $log = '{{LOG}}';
+                $end = microtime(true);
+                $start = isset($_SERVER['REQUEST_TIME_FLOAT']) ? (float) $_SERVER['REQUEST_TIME_FLOAT'] : $end;
+                $headers = function_exists('getallheaders') ? getallheaders() : array();
+                if (!is_array($headers)) {
+                    $headers = array();
+                }
+                foreach ($headers as $name => $value) {
+                    $lower = strtolower((string) $name);
+                    if ($lower === 'authorization' || $lower === 'proxy-authorization') {
+                        $headers[$name] = '(hidden by Camp)';
+                    }
+                }
+                $status = http_response_code();
+                $error = error_get_last();
+                $fatal = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR;
+                $record = array(
+                    'id' => bin2hex(random_bytes(8)),
+                    'start' => $start,
+                    'end' => $end,
+                    'method' => isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : 'GET',
+                    'uri' => isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/',
+                    'host' => isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : null,
+                    'status' => $status === false ? 200 : (int) $status,
+                    'script' => isset($_SERVER['SCRIPT_FILENAME']) ? $_SERVER['SCRIPT_FILENAME'] : null,
+                    'remote' => isset($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : null,
+                    'pid' => getmypid(),
+                    'memory_peak' => memory_get_peak_usage(true),
+                    'request_headers' => (object) $headers,
+                    'response_headers' => array_values(headers_list()),
+                    'error' => ($error !== null && ($error['type'] & $fatal))
+                        ? $error['message'] . ' in ' . $error['file'] . ':' . $error['line']
+                        : null,
+                );
+                $line = json_encode($record, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+                if ($line === false) {
+                    return;
+                }
+                clearstatcache(true, $log);
+                if (@filesize($log) > 5 * 1024 * 1024) {
+                    @rename($log, $log . '.1');
+                }
+                @file_put_contents($log, $line . "\n", FILE_APPEND | LOCK_EX);
+            } catch (\Throwable $ignored) {
+                // Never let the inspector break the page.
+            }
+        });
+    }
+    unset($campInspectorSkip, $campInspectorScript);
+}

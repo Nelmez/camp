@@ -28,6 +28,7 @@ struct ContentView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 if model.section == .logs { model.refreshLogs() }
+                if model.section == .requests { model.refreshRequests() }
             }
         }
         .sheet(isPresented: secretPresented) {
@@ -230,6 +231,8 @@ struct ContentView: View {
             DatabaseView()
         case .ftp:
             FTPView()
+        case .requests:
+            RequestsView()
         case .logs:
             LogsView()
         case .health:
