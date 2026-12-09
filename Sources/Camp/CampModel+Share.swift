@@ -131,7 +131,7 @@ extension CampModel {
         }
     }
 
-    func shareURL(for link: ShareLink) -> URL? {
+    func shareURL(for link: CampCore.ShareLink) -> URL? {
         shareServer.url(for: link)
     }
 
@@ -159,7 +159,7 @@ extension CampModel {
         }
     }
 
-    func removeShareLink(_ link: ShareLink) {
+    func removeShareLink(_ link: CampCore.ShareLink) {
         let store = shareStore
         run {
             try await Task.detached { try store.remove(id: link.id) }.value
@@ -169,7 +169,7 @@ extension CampModel {
         }
     }
 
-    func copyShareLink(_ link: ShareLink) {
+    func copyShareLink(_ link: CampCore.ShareLink) {
         copy(shareURL(for: link)?.absoluteString)
     }
 

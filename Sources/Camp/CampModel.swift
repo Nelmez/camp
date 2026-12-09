@@ -36,7 +36,7 @@ final class CampModel: ObservableObject {
     @Published var shareStatus: ShareServer.Status = .stopped
     @Published var shareBaseURL: URL?
     @Published var shareDropURL: URL?
-    @Published var shareLinks: [ShareLink] = []
+    @Published var shareLinks: [CampCore.ShareLink] = []
     @Published var lastShareLinkURL: URL?
     let shareStore = ShareLinkStore()
     lazy var shareServer: ShareServer = makeShareServer()

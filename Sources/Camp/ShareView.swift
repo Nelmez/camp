@@ -105,7 +105,7 @@ struct ShareSource: Identifiable {
 
 struct ShareLinkRow: View {
     @EnvironmentObject private var model: CampModel
-    let link: ShareLink
+    let link: CampCore.ShareLink
 
     var body: some View {
         HStack(spacing: 10) {
@@ -127,7 +127,7 @@ struct ShareLinkRow: View {
     }
 
     private var detail: String {
-        let expires = link.expires.formatted(.relative(presentation: .named))
+        let expires = Date.RelativeFormatStyle(presentation: .named).format(link.expires)
         let downloads: String
         if let max = link.maxDownloads {
             downloads = "\(link.downloads) of \(max) downloads"
