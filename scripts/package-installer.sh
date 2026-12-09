@@ -117,19 +117,15 @@ EOF
 (cd "$SOURCE_DIR" && shasum -a 256 *.tar.gz | awk '{print "  " $1 "  " $2}') \
   >> "$SOURCE_DIR/README.txt"
 
-for binary in "$APP_BIN"; do
-  [[ "$(file -b "$binary")" == *"arm64"* ]] || {
-    echo "Unexpected non-arm64 executable: $binary" >&2
-    exit 1
-  }
-done
+[[ "$(file -b "$APP_BIN")" == *"arm64"* ]] || {
+  echo "Unexpected non-arm64 executable: $APP_BIN" >&2
+  exit 1
+}
 
 if [[ "$MODE" == "release" ]]; then
   codesign --force --deep --timestamp --options runtime --sign "$CAMP_APP_SIGN_IDENTITY" \
     "$APP/Contents/Frameworks/Sparkle.framework"
-  for binary in "$APP_BIN"; do
-    codesign --force --timestamp --options runtime --sign "$CAMP_APP_SIGN_IDENTITY" "$binary"
-  done
+  codesign --force --timestamp --options runtime --sign "$CAMP_APP_SIGN_IDENTITY" "$APP_BIN"
   codesign --force --timestamp --options runtime --sign "$CAMP_APP_SIGN_IDENTITY" "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
 else

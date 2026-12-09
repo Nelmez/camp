@@ -620,10 +620,19 @@ func testProjectSystem() {
 @main
 enum CampTests {
     static func main() {
+        // `--unit` runs only the tests that need no installed stack under /opt/camp
+        // and no writable /Library/Application Support/Camp, e.g. on CI runners.
+        let unitOnly = CommandLine.arguments.dropFirst().contains("--unit")
+
         testCampSettings()
         testPortCheck()
         testTemplateStore()
         testSecrets()
+
+        if unitOnly {
+            finish()
+        }
+
         testKeychainAndFallbackStore()
         testMachOExternalDependencies()
         testStackLayoutAndBinaries()
@@ -635,6 +644,10 @@ enum CampTests {
         testServiceMetrics()
         testProjectSystem()
 
+        finish()
+    }
+
+    static func finish() -> Never {
         print("\n===============================")
         print("Summary: \(passed) passed, \(failed) failed")
         print("===============================\n")

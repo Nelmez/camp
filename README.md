@@ -2,24 +2,28 @@
 
 A lightweight, native macOS control panel and local web development stack inspired by XAMPP. Built specifically for Apple Silicon and macOS 14+.
 
-Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and phpMyAdmin as isolated, user-space processes—no root privileges required.
+Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and phpMyAdmin as user-space processes, with any number of isolated projects. No root privileges are needed to run services.
 
 ---
 
 ## Features
 
-- **Native macOS Experience:** Clean SwiftUI control panel to start, stop, and monitor services individually or all at once.
+- **Native macOS Experience:** SwiftUI control panel and menu bar extra to start, stop, and restart services individually or all at once, with live CPU and memory use per service.
+- **Multiple Projects:** Create isolated projects, each with its own document root, its own MariaDB data directory, and its own set of enabled services. Switching projects reconfigures Apache, MariaDB, and ProFTPD and stops services the new project doesn't use.
+- **Starter Templates:** New projects can start from a Blank (HTML), Basic PHP, WordPress Ready, or phpMyAdmin Test template.
 - **Complete Stack:**
   - **Apache 2.4** (with SSL support)
-  - **PHP 8**
-  - **MariaDB**
-  - **Perl**
-  - **ProFTPD**
-  - **phpMyAdmin** (pre-installed and pre-configured)
-- **User-Space & Rootless:** Operates entirely on user ports (> 1024) without requiring `sudo` or modifying system directories.
-- **Zero-Config Bootstrap:** Automatically creates configurations, bootstraps databases, and provisions secure credentials stored in macOS Keychain on first launch.
-- **Built-in CLI:** Script and control services directly from the terminal via `Camp` / `campctl`.
-- **Sparkle Updates:** Built-in seamless update delivery.
+  - **PHP 8.3**
+  - **MariaDB 11.8**
+  - **Perl 5.42**
+  - **ProFTPD 1.3.9**
+  - **phpMyAdmin 5.2** (pre-installed and pre-configured)
+- **User-Space & Rootless:** Services run as your user on ports above 1024, without `sudo`.
+- **Zero-Config Bootstrap:** Creates configuration files, initializes MariaDB, and stores generated credentials in the macOS Keychain on first launch.
+- **Built-in CLI:** Manage services and projects from the terminal with the same `Camp` binary.
+- **Sparkle Updates:** In-app updates via Check for Updates, delivered as EdDSA-signed zip archives.
+
+Exact component versions are pinned in [`stack/versions.env`](stack/versions.env).
 
 ---
 
@@ -27,54 +31,113 @@ Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and p
 
 ### Installation
 
-1. Download the latest release (`Camp.dmg`) from [Releases](https://github.com/Nelmez/camp/releases).
-2. Open the disk image and install **Camp**.
-3. Launch **Camp** from `/Applications`.
+1. Download the latest `Camp-<version>-*.dmg` from [Releases](https://github.com/Nelmez/camp/releases).
+2. Open the disk image and double-click the `.pkg` installer inside. It installs **Camp** into `/Applications` and the server runtime into `/opt/camp`.
+3. Launch **Camp** and create your first project.
+
+Existing installations update themselves through **Check for Updates…** in the menu bar extra.
+
+> Release builds are currently unsigned previews (ad-hoc signed, not notarized), so macOS Gatekeeper may warn when you open the installer or the app.
 
 ### Default Services & Endpoints
 
 | Service | Protocol / Port | Local URL / Access |
 |---|---|---|
 | **Web Server (Apache)** | HTTP `8080` / HTTPS `8443` | `http://127.0.0.1:8080/` |
-| **phpMyAdmin** | Web | `http://127.0.0.1:8080/phpmyadmin/` |
-| **MariaDB** | MySQL `3306` | `127.0.0.1:3306` |
-| **FTP (ProFTPD)** | FTP `2121` | `127.0.0.1:2121` |
+| **phpMyAdmin** | Web | `http://127.0.0.1:8080/phpmyadmin/` (when the active project enables it) |
+| **MariaDB** | MySQL `3306` | `127.0.0.1:3306`, user `root` |
+| **FTP (ProFTPD)** | FTP `2121` | `127.0.0.1:2121`, user `camp` |
 
-> Generated credentials for MariaDB and FTP are saved securely in your macOS Keychain and displayed after initial bootstrap.
+Ports and "Listen on all interfaces" can be changed in **Settings**. By default services only listen on `127.0.0.1`.
+
+> Generated passwords for MariaDB and FTP are saved in your macOS Keychain. Copy them from the Database and FTP tabs, or print them with `Camp passwords`.
+
+---
+
+## Projects
+
+Each project gets its own folder and can turn services on or off:
+
+| Feature | What it enables |
+|---|---|
+| Apache & PHP | Serves the project's `htdocs` folder |
+| MariaDB | Runs MariaDB with the project's own data directory |
+| phpMyAdmin | Exposes `/phpmyadmin` (needs Apache and MariaDB) |
+| FTP | Runs ProFTPD with the project folder as the FTP home |
+
+Only one project is active at a time. Its `htdocs` folder is Apache's document root, so the active project is always served at `http://127.0.0.1:8080/`.
+
+If you used Camp before projects existed, the main window offers to import your existing `htdocs` and database as a project, and the CLI imports it automatically as a project named `default`.
 
 ---
 
 ## File Layout
 
-Camp separates immutable application binaries from mutable user project data:
+Camp separates the application and server binaries from your data:
 
 - **Application:** `/Applications/Camp.app`
-- **Runtime & Binaries:** `/opt/camp/`
-- **Document Root (htdocs):** `/Library/Application Support/Camp/htdocs`
-- **Configuration:** `/Library/Application Support/Camp/conf`
-- **Logs:** `/Library/Application Support/Camp/logs`
-- **Database Data:** `/Library/Application Support/Camp/mysql`
+- **Server runtime:** `/opt/camp/` (also linked as `/Library/Application Support/Camp/stack`)
+- **Data root:** `/Library/Application Support/Camp/`
+  - `projects/<id>/htdocs`: a project's document root
+  - `projects/<id>/mysql`: a project's MariaDB data
+  - `projects.json`: the project list and the active project
+  - `conf/`: generated `httpd.conf`, `my.cnf`, `php.ini`, and `proftpd.conf`
+  - `logs/`: Apache, MariaDB, and ProFTPD logs
+  - `phpmyadmin/` or `htdocs/phpmyadmin/`: the shared phpMyAdmin install
 
 ---
 
 ## Command Line Interface
 
-The `Camp` binary can be run from the command line for automation, status checks, and scripting:
+The CLI is built into the app binary. Running it with a command performs that command and exits instead of opening the window:
 
 ```sh
-# Check service status and runtime versions
-Camp status
-
-# Start or stop services (individual or all)
-Camp start [apache|mariadb|proftpd|all]
-Camp stop [apache|mariadb|proftpd|all]
-
-# Retrieve stored credentials from Keychain
-Camp passwords
-
-# Re-generate configuration files
-Camp rewrite
+alias camp="/Applications/Camp.app/Contents/MacOS/Camp"
 ```
+
+### Services
+
+```sh
+# Active project, service state with CPU and memory, PHP and Perl versions
+camp status
+
+# Start or stop services (defaults to all)
+camp start [apache|mariadb|proftpd|all]
+camp stop [apache|mariadb|proftpd|all]
+
+# Print the MariaDB and FTP passwords from the Keychain
+camp passwords
+
+# Run first-time setup and print any newly generated passwords
+camp bootstrap
+
+# Regenerate config files for the active project
+camp rewrite
+```
+
+`camp start` only starts services the active project enables, so `camp start all` on a project without FTP leaves ProFTPD stopped.
+
+### Projects
+
+```sh
+# List projects; the active one is marked with *
+camp project list
+
+# Show the active project
+camp project current
+
+# Create a project (it becomes active if it is the first one)
+camp project create <name> [--template blank|php|wordpress|phpmyadmin]
+camp project create <name> [--apache] [--mariadb] [--phpmyadmin] [--ftp]
+
+# Make another project active
+camp project switch <name-or-id>
+
+# Remove a project from Camp; --trash also moves its files and database to the Trash
+camp project delete <name-or-id> [--trash]
+```
+
+Without feature flags, the template decides which services are on: `blank` and `php` enable Apache, `wordpress` adds MariaDB, and `phpmyadmin` adds MariaDB and phpMyAdmin. `--phpmyadmin` turns on Apache and MariaDB as well. Without `--trash`, `delete` leaves the project folder on disk.
 
 ---
 
@@ -101,12 +164,30 @@ cd camp
 swift build -c release
 ```
 
+Run the test suite (compiles `CampCore` with the tests via `swiftc`):
+
+```sh
+./scripts/test-camp.sh
+```
+
 To create an unsigned local installer package and DMG preview:
 
 ```sh
 ./scripts/package-installer.sh --local-unsigned
 ./scripts/package-dmg.sh --local-unsigned
 ```
+
+### Tests
+
+```sh
+# Full suite: needs the stack installed under /opt/camp (starts and stops services)
+./scripts/test-camp.sh
+
+# Unit tests only: no installed stack needed; this is what CI runs
+./scripts/test-camp.sh --unit
+```
+
+CI (`.github/workflows/ci.yml`) builds Camp and runs the unit tests on an Apple silicon macOS runner for every push to `main` and every pull request.
 
 ---
 
