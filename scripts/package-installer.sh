@@ -7,6 +7,8 @@ export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:$PATH"
 VERSION="$(tr -d '\r\n' < "$ROOT/VERSION")"
 # shellcheck disable=SC1091
 source "$ROOT/stack/versions.env"
+# shellcheck source=../stack/sources.sh
+source "$ROOT/stack/sources.sh"
 MODE="release"
 if [[ "${1:-}" == "--local-unsigned" ]]; then
   MODE="local-unsigned"
@@ -73,30 +75,30 @@ swift build --scratch-path "$CAMP_BUILD_DIR" -c release --arch arm64
 "$ROOT/scripts/stage-third-party-licenses.sh" \
   "$APP/Contents/Resources/THIRD_PARTY_LICENSES"
 
-PMA_ARCHIVE="$ROOT/build/cache/phpmyadmin-${PHPMYADMIN_VERSION}.tar.xz"
-if [[ ! -f "$PMA_ARCHIVE" ]]; then
-  mkdir -p "$(dirname "$PMA_ARCHIVE")"
-  curl -fL --retry 5 --retry-delay 2 \
-    -o "$PMA_ARCHIVE.partial" \
-    "https://files.phpmyadmin.net/phpMyAdmin/${PHPMYADMIN_VERSION}/phpMyAdmin-${PHPMYADMIN_VERSION}-all-languages.tar.xz"
-  mv "$PMA_ARCHIVE.partial" "$PMA_ARCHIVE"
-fi
-cp "$PMA_ARCHIVE" "$APP/Contents/Resources/Camp/stack/phpmyadmin.tar.xz"
+# Downloads one pinned source into build/cache, checks its SHA-256 and copies
+# it to the given destination.
+stage_source() {
+  local id="$1" destination="$2" cached
+  camp_source "$id"
+  cached="$ROOT/build/cache/$SOURCE_FILE"
+  mkdir -p "$ROOT/build/cache"
+  if [[ ! -f "$cached" ]]; then
+    curl -fL --retry 5 --retry-delay 2 -o "$cached.partial" "$SOURCE_URL"
+    mv "$cached.partial" "$cached"
+  fi
+  if ! camp_verify_source "$cached" "$SOURCE_SHA256" "$SOURCE_FILE"; then
+    rm -f "$cached"
+    exit 1
+  fi
+  cp "$cached" "$destination"
+}
+
+stage_source phpmyadmin "$APP/Contents/Resources/Camp/stack/phpmyadmin.tar.xz"
 
 SOURCE_DIR="$APP/Contents/Resources/THIRD_PARTY_SOURCES"
 mkdir -p "$SOURCE_DIR"
-for source in \
-  "mariadb-${MARIADB_VERSION}.tar.gz|https://archive.mariadb.org/mariadb-${MARIADB_VERSION}/source/mariadb-${MARIADB_VERSION}.tar.gz" \
-  "proftpd-${PROFTPD_VERSION}.tar.gz|https://github.com/proftpd/proftpd/archive/refs/tags/v${PROFTPD_VERSION}.tar.gz"; do
-  archive="${source%%|*}"
-  url="${source#*|}"
-  cached="$ROOT/build/cache/$archive"
-  if [[ ! -f "$cached" ]]; then
-    curl -fL --retry 5 --retry-delay 2 -o "$cached.partial" "$url"
-    mv "$cached.partial" "$cached"
-  fi
-  cp "$cached" "$SOURCE_DIR/$archive"
-done
+stage_source mariadb "$SOURCE_DIR/mariadb-${MARIADB_VERSION}.tar.gz"
+stage_source proftpd "$SOURCE_DIR/proftpd-${PROFTPD_VERSION}.tar.gz"
 cat > "$SOURCE_DIR/README.txt" << EOF
 Corresponding source archives for Camp's redistributed GPL software.
 

@@ -1,0 +1,27 @@
+name: Stack sources
+
+# Downloads every pinned source archive and checks its SHA-256 whenever the
+# pins or the download list change.
+on:
+  pull_request:
+    paths:
+      - stack/versions.env
+      - stack/sources.sh
+      - scripts/build-stack.sh
+      - scripts/package-installer.sh
+      - scripts/verify-stack-sources.sh
+      - .github/workflows/stack-sources.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify stack source checksums
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and check sources
+        run: ./scripts/verify-stack-sources.sh
