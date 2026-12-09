@@ -274,9 +274,9 @@ struct ServiceController {
         }
         let myCnf = StackLayout.conf.appendingPathComponent("my.cnf")
         let args = FileManager.default.fileExists(atPath: myCnf.path)
-            ? ["--defaults-file=\(myCnf.path)", "-e", "SELECT 1"]
-            : ["--socket=\(StackLayout.mysqlSocket.path)", "-u", "root", "-e", "SELECT 1"]
-        let res = Shell.run(executable: client.path, arguments: args)
+            ? ["--defaults-file=\(myCnf.path)", "--connect-timeout=3", "-e", "SELECT 1"]
+            : ["--socket=\(StackLayout.mysqlSocket.path)", "--connect-timeout=3", "-u", "root", "-e", "SELECT 1"]
+        let res = Shell.run(executable: client.path, arguments: args, timeout: 10)
         return res.status == 0 || res.combined.contains("Access denied") || res.combined.contains("1045")
     }
 

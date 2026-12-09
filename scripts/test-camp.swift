@@ -207,6 +207,21 @@ func testSecrets() {
     }
 }
 
+func testShellTimeout() {
+    print("\n--- Test: Shell.run timeout ---")
+    let quick = Shell.run(executable: "/bin/echo", arguments: ["camp"])
+    assert(quick.status == 0 && quick.stdout == "camp\n", "A quick command returns its output")
+
+    let start = Date()
+    let slow = Shell.run(executable: "/bin/sleep", arguments: ["30"], timeout: 1)
+    let elapsed = Date().timeIntervalSince(start)
+    assert(slow.status == Shell.timedOutStatus, "A command past its timeout reports status 124 (got \(slow.status))")
+    assert(elapsed < 10, "A command past its timeout is stopped promptly (took \(Int(elapsed))s)")
+
+    let piped = Shell.run(executable: "/bin/cat", stdin: "hello")
+    assert(piped.stdout == "hello", "stdin reaches the command")
+}
+
 func testCredentialStore() {
     print("\n--- Test: CredentialStore ---")
     let testAccount = "camp-test-\(UUID().uuidString)"
@@ -630,6 +645,7 @@ enum CampTests {
         testPortCheck()
         testTemplateStore()
         testSecrets()
+        testShellTimeout()
 
         if unitOnly {
             finish()
