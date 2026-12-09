@@ -338,6 +338,9 @@ private func runSnapshotCommand(_ arguments: [String], settings: CampSettings, c
         print("Deleted snapshot \(snapshot.id) of '\(project.name)'.")
     default:
         print(snapshotUsage)
+    }
+}
+
 private let databaseUsage = """
 usage: Camp db list
        Camp db import <file.sql|file.sql.gz|file.zip> [--into <database>] [--replace] [--as-in-file] [--entry <name in zip>]

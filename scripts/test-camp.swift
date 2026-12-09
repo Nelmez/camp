@@ -501,6 +501,9 @@ func testSnapshots() {
         assert(!snapshots.list(for: project).contains(where: { $0.id == second.id }), "Deleted snapshot is gone from the list")
     } catch {
         assert(false, "Snapshot test threw error: \(error)")
+    }
+}
+
 func testDatabaseImportExport() {
     print("\n--- Test: Database import and export ---")
     let controller = ServiceController()
