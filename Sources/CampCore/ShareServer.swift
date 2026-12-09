@@ -510,7 +510,10 @@ final class ShareConnection {
         var sent: Int64 = 0
         func pump(_ chunk: Data) {
             let isLast = sent >= size
-            connection.send(content: chunk, contentContext: isLast ? .finalMessage : .defaultMessage, isComplete: isLast,
+            // Every part goes out in the same (final) message context, completed
+            // only by the last part. Switching contexts mid-stream leaves the
+            // earlier, never-completed message blocking the last chunk.
+            connection.send(content: chunk, contentContext: .finalMessage, isComplete: isLast,
                             completion: .contentProcessed { [weak self] error in
                 guard let self, !self.closed else { try? handle.close(); return }
                 self.touch()
@@ -532,7 +535,7 @@ final class ShareConnection {
             pump(head)
         } else {
             // Send headers first as a message of their own, then the file.
-            connection.send(content: head, completion: .contentProcessed { [weak self] error in
+            connection.send(content: head, contentContext: .finalMessage, isComplete: false, completion: .contentProcessed { [weak self] error in
                 guard let self, !self.closed else { try? handle.close(); return }
                 guard error == nil, let first = try? handle.read(upToCount: Int(min(Int64(ShareServer.chunkSize), size))), !first.isEmpty else {
                     try? handle.close()
