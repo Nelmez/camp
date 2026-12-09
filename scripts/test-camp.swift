@@ -437,6 +437,73 @@ func testProjectSystem() {
     }
 }
 
+func testDatabaseImportExport() {
+    print("\n--- Test: Database import and export ---")
+    let controller = ServiceController()
+    let settings = CampSettings.load()
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("camp-db-test-\(UUID().uuidString)")
+    let name = "camp_import_test_\(Int.random(in: 1000...9999))"
+    let client = MariaDBClient()
+    do {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try controller.start(.mariadb, settings: settings)
+        try StackBootstrap().waitForDatabase(port: settings.mariadbPort)
+        defer {
+            try? client.execute("DROP DATABASE IF EXISTS `\(name)`")
+            try? FileManager.default.removeItem(at: folder)
+            controller.stop(.mariadb, settings: settings)
+        }
+        // A phpMyAdmin-style dump that names another database; Camp should
+        // put its tables into `name` instead.
+        let dump = """
+        SET NAMES utf8mb4;
+        CREATE DATABASE IF NOT EXISTS `someone_elses_db` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+        USE `someone_elses_db`;
+        CREATE TABLE `uczniowie` (`id` int NOT NULL, `imie` varchar(50) NOT NULL, PRIMARY KEY (`id`)) DEFAULT CHARSET=utf8mb4;
+        INSERT INTO `uczniowie` VALUES (1,'Łucja'),(2,'Jędrzej');
+
+        """
+        let source = folder.appendingPathComponent("lekcja.sql")
+        try Data(dump.utf8).write(to: source)
+        _ = Shell.run(executable: "/usr/bin/gzip", arguments: ["-k", source.path])
+        let transfer = DatabaseTransfer(settings: settings, controller: controller)
+        let result = try transfer.importDump(
+            try DumpFile.open(source.appendingPathExtension("gz")),
+            options: DatabaseImportOptions(target: .database(name)),
+            job: DatabaseTransferJob()
+        ) { _ in }
+        assert(result.databases == [name], "Import reports the target database")
+        let databases = try transfer.databases()
+        assert(databases.contains(name), "Import created the target database")
+        assert(!databases.contains("someone_elses_db"), "Import ignored the dump's own CREATE DATABASE")
+
+        let check = try client.withDefaultsFile { defaults in
+            Shell.run(executable: try MariaDBClient.clientPath(), arguments: [
+                "--defaults-file=\(defaults.path)", "--default-character-set=utf8mb4", "-N", "-B",
+                "-e", "SELECT imie FROM `\(name)`.uczniowie ORDER BY id",
+            ])
+        }
+        assert(check.stdout == "Łucja\nJędrzej\n", "Imported rows keep their Polish letters (got \(check.combined))")
+
+        // Importing again without replace hits the existing table, and keeps the database.
+        do {
+            _ = try transfer.importDump(try DumpFile.open(source), options: DatabaseImportOptions(target: .database(name)), job: DatabaseTransferJob()) { _ in }
+            assert(false, "Re-import without replace should fail on the existing table")
+        } catch {
+            assert(error.localizedDescription.contains("1050") || error.localizedDescription.contains("already exists"), "Re-import explains the existing table: \(error.localizedDescription)")
+        }
+        _ = try transfer.importDump(try DumpFile.open(source), options: DatabaseImportOptions(target: .database(name), replaceExisting: true), job: DatabaseTransferJob()) { _ in }
+        assert(true, "Re-import with replace succeeds")
+
+        let exported = folder.appendingPathComponent("export.sql.gz")
+        try transfer.export(name, to: exported, job: DatabaseTransferJob()) { _ in }
+        let text = Shell.run(executable: "/usr/bin/gzip", arguments: ["-dc", exported.path]).stdout
+        assert(text.contains("CREATE DATABASE") && text.contains("Jędrzej"), "Export writes a complete, compressed dump")
+    } catch {
+        assert(false, "Database import/export test threw error: \(error.localizedDescription)")
+    }
+}
+
 @main
 enum CampTests {
     static func main() {
@@ -447,6 +514,7 @@ enum CampTests {
         testForeignMyCnfIsolation()
         testServiceControllerIdempotence()
         testPHPDatabaseConnectivity()
+        testDatabaseImportExport()
         testProFTPDLifecycleAndLogin()
         testServiceMetrics()
         testProjectSystem()
