@@ -31,24 +31,37 @@ final class CampModel: ObservableObject {
     @Published var hasProjects = false
     @Published var projectSwitchStatus: String?
 
+    // Camp Share state (methods in CampModel+Share.swift)
+    @Published var share: ShareSettings
+    @Published var shareStatus: ShareServer.Status = .stopped
+    @Published var shareBaseURL: URL?
+    @Published var shareDropURL: URL?
+    @Published var shareLinks: [ShareLink] = []
+    @Published var lastShareLinkURL: URL?
+    let shareStore = ShareLinkStore()
+    lazy var shareServer: ShareServer = makeShareServer()
+
     private let controller = ServiceController()
     private var refreshing = false
 
     init() {
         settings = CampSettings.load()
+        share = ShareSettings.load()
         stackInstalled = StackLayout.installed
         refreshProjects()
+        startShareIfEnabled()
     }
 
     var availableSections: [CampSection] {
         guard let active = activeProject else {
-            return CampSection.allCases
+            return CampSection.allCases.filter { $0 != .share || share.enabled }
         }
         var sections: [CampSection] = []
         if active.features.apache { sections.append(.web) }
         if active.features.mariadb { sections.append(.database) }
         if active.features.ftp { sections.append(.ftp) }
         sections.append(.logs)
+        if share.enabled { sections.append(.share) }
         sections.append(.settings)
         return sections
     }
@@ -106,6 +119,7 @@ final class CampModel: ObservableObject {
     }
 
     func refresh() {
+        refreshShare()
         stackInstalled = StackLayout.installed
         guard stackInstalled, !refreshing else { return }
         refreshing = true
@@ -421,7 +435,7 @@ final class CampModel: ObservableObject {
         CredentialStore.get(account: CredentialStore.ftpAccount) ?? ""
     }
 
-    private func copy(_ value: String?) {
+    func copy(_ value: String?) {
         guard let value, !value.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
@@ -433,7 +447,7 @@ final class CampModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+    func run(_ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
         errorMessage = nil
