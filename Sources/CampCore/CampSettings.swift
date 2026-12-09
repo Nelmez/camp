@@ -95,6 +95,7 @@ package enum CampSection: String, CaseIterable, Identifiable {
     case database
     case ftp
     case logs
+    case share
     case settings
 
     package var id: String { rawValue }
@@ -105,6 +106,7 @@ package enum CampSection: String, CaseIterable, Identifiable {
         case .database: return "Database"
         case .ftp: return "FTP"
         case .logs: return "Logs"
+        case .share: return "Share"
         case .settings: return "Settings"
         }
     }
@@ -115,6 +117,7 @@ package enum CampSection: String, CaseIterable, Identifiable {
         case .database: return "cylinder"
         case .ftp: return "arrow.up.arrow.down"
         case .logs: return "text.alignleft"
+        case .share: return "square.and.arrow.up"
         case .settings: return "gearshape"
         }
     }
