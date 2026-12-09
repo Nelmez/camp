@@ -239,7 +239,9 @@ package final class ShareServer: @unchecked Sendable {
             guard request.method == "PUT" else { return connection.respond(.text(405, "Use PUT.")) }
             // The custom header forces a CORS preflight, which this server never approves,
             // so another web page cannot make a visitor's browser upload here.
-            guard hasDropAccess(request), request.headers["x-camp-share"] == "1" else { return forbidden(connection) }
+            guard hasDropAccess(request), request.headers["x-camp-share"] == "1" else {
+                return connection.discardBody(request) { [weak self] in self?.forbidden(connection) }
+            }
             return receiveUpload(request, config: config, on: connection)
         }
 
@@ -298,22 +300,22 @@ package final class ShareServer: @unchecked Sendable {
 
     private func receiveUpload(_ request: HTTPRequestHead, config: Configuration, on connection: ShareConnection) {
         guard !request.isChunked, let length = request.contentLength, length >= 0 else {
-            return connection.respond(.text(411, "Camp Share needs the file size up front."))
+            return connection.discardBody(request) { connection.respond(.text(411, "Camp Share needs the file size up front.")) }
         }
         guard length <= config.maxUploadBytes else {
             return connection.respond(.text(413, "That file is larger than Camp Share accepts (\(HTML.byteCount(config.maxUploadBytes)))."))
         }
         guard let name = request.query["name"].flatMap(ShareFileNames.sanitize) else {
-            return connection.respond(.text(400, "That file name cannot be saved."))
+            return connection.discardBody(request) { connection.respond(.text(400, "That file name cannot be saved.")) }
         }
         let free = (try? config.dropFolder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity).flatMap { $0 }.map(Int64.init)
         if let free, free < length + (256 << 20) {
-            return connection.respond(.text(507, "The Mac does not have enough free space for that file."))
+            return connection.discardBody(request) { connection.respond(.text(507, "The Mac does not have enough free space for that file.")) }
         }
         let partial = config.dropFolder.appendingPathComponent(".camp-upload-\(UUID().uuidString).part")
         guard FileManager.default.createFile(atPath: partial.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: partial) else {
-            return connection.respond(.text(500, "Camp could not write to the drop folder."))
+            return connection.discardBody(request) { connection.respond(.text(500, "Camp could not write to the drop folder.")) }
         }
         connection.streamBody(length: length, into: handle) { [weak self] ok in
             try? handle.close()
@@ -422,6 +424,30 @@ final class ShareConnection {
                 if let data { self.buffer.append(data) }
                 if self.buffer.count >= length { return completion(Data(self.buffer.prefix(length))) }
                 if isComplete || error != nil { return completion(nil) }
+                step()
+            }
+        }
+        step()
+    }
+
+    /// Reads and throws away a request body of up to `limit` bytes before
+    /// answering. Clients such as browsers and URLSession only read the
+    /// response once they have sent the whole body, so refusing an upload
+    /// without draining it leaves them waiting. Larger bodies are not read:
+    /// the reply is sent and the connection closed.
+    func discardBody(_ request: HTTPRequestHead, limit: Int64 = 4 << 20, then reply: @escaping () -> Void) {
+        guard !request.isChunked, let length = request.contentLength, length > 0, length <= limit else {
+            return reply()
+        }
+        var remaining = length - Int64(buffer.count)
+        buffer = Data()
+        func step() {
+            if remaining <= 0 { return reply() }
+            connection.receive(minimumIncompleteLength: 1, maximumLength: Int(min(remaining, Int64(ShareServer.chunkSize)))) { [weak self] data, _, isComplete, error in
+                guard let self, !self.closed else { return }
+                self.touch()
+                remaining -= Int64(data?.count ?? 0)
+                if remaining <= 0 || isComplete || error != nil { return reply() }
                 step()
             }
         }

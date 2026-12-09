@@ -108,10 +108,6 @@ import Testing
         let key = try #require(URLComponents(url: dropURL, resolvingAgainstBaseURL: false)?.queryItems?.first?.value)
         let payload = Data((0..<700_000).map { UInt8($0 % 251) })
 
-        // Missing the custom header (what a cross-site form would send) is refused.
-        #expect(try await h.request("/drop/upload?name=a.bin", method: "PUT", cookie: key, body: payload).0 == 403)
-        #expect(try await h.request("/drop/upload?name=a.bin", method: "PUT", headers: ["X-Camp-Share": "1"], body: payload).0 == 403)
-
         let name = "../../escape.bin".addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
         let (status, body, _) = try await h.request("/drop/upload?name=\(name)", method: "PUT", cookie: key,
                                                     headers: ["X-Camp-Share": "1"], body: payload)
@@ -133,6 +129,22 @@ import Testing
 
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: h.drop.path).filter { $0.hasSuffix(".part") }
         #expect(leftovers.isEmpty)
+    }
+
+    @Test func refusedUploadsAreAnsweredAndNotSaved() async throws {
+        let h = try start()
+        defer { h.stop() }
+        let dropURL = try #require(h.server.dropURL)
+        let key = try #require(URLComponents(url: dropURL, resolvingAgainstBaseURL: false)?.queryItems?.first?.value)
+        let payload = Data(repeating: 7, count: 700_000)
+
+        // Missing the custom header (what a cross-site form would send) is refused.
+        #expect(try await h.request("/drop/upload?name=a.bin", method: "PUT", cookie: key, body: payload).0 == 403)
+        // So is a request without the cookie.
+        #expect(try await h.request("/drop/upload?name=a.bin", method: "PUT", headers: ["X-Camp-Share": "1"], body: payload).0 == 403)
+        // And a name that sanitizes to nothing.
+        #expect(try await h.request("/drop/upload?name=..", method: "PUT", cookie: key, headers: ["X-Camp-Share": "1"], body: payload).0 == 400)
+        #expect(ShareFileNames.listing(of: h.drop).isEmpty)
     }
 
     @Test func shareLinksHonourPasswordAndLimit() async throws {
