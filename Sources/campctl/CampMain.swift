@@ -222,8 +222,8 @@ private func runCampCTL(_ arguments: [String]) -> Never {
             }
             printStatus()
         case "passwords":
-            print("database \(KeychainStore.get(account: KeychainStore.databaseAccount) ?? "")")
-            print("ftp \(KeychainStore.get(account: KeychainStore.ftpAccount) ?? "")")
+            print("database \(CredentialStore.get(account: CredentialStore.databaseAccount) ?? "")")
+            print("ftp \(CredentialStore.get(account: CredentialStore.ftpAccount) ?? "")")
         case "help", "--help", "-h":
             print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]")
         default:

@@ -335,8 +335,8 @@ final class CampModel: ObservableObject {
             let currentProject = self.activeProject
             try await Task.detached { try ConfigWriter().write(settings: draft, project: currentProject) }.value
             if FileManager.default.fileExists(atPath: StackLayout.marker.path) {
-                let password = KeychainStore.get(account: KeychainStore.databaseAccount) ?? ""
-                let blowfish = KeychainStore.get(account: KeychainStore.blowfishAccount) ?? (try? Secrets.password(length: 32)) ?? "abcdef0123456789abcdef0123456789"
+                let password = CredentialStore.get(account: CredentialStore.databaseAccount) ?? ""
+                let blowfish = try CredentialStore.blowfishSecret()
                 try await Task.detached {
                     try ConfigWriter().writeWebFiles(
                         databasePassword: password,
@@ -405,19 +405,19 @@ final class CampModel: ObservableObject {
     }
 
     func copyDatabasePassword() {
-        copy(KeychainStore.get(account: KeychainStore.databaseAccount))
+        copy(CredentialStore.get(account: CredentialStore.databaseAccount))
     }
 
     func copyFTPPassword() {
-        copy(KeychainStore.get(account: KeychainStore.ftpAccount))
+        copy(CredentialStore.get(account: CredentialStore.ftpAccount))
     }
 
     var databasePassword: String {
-        KeychainStore.get(account: KeychainStore.databaseAccount) ?? ""
+        CredentialStore.get(account: CredentialStore.databaseAccount) ?? ""
     }
 
     var ftpPassword: String {
-        KeychainStore.get(account: KeychainStore.ftpAccount) ?? ""
+        CredentialStore.get(account: CredentialStore.ftpAccount) ?? ""
     }
 
     private func copy(_ value: String?) {

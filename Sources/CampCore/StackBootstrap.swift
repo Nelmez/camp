@@ -32,10 +32,10 @@ struct StackBootstrap {
         try waitForDatabase(port: settings.mariadbPort)
         var report = BootstrapReport()
         report.databasePassword = try ensureDatabasePassword(port: settings.mariadbPort, settings: settings)
-        let blowfish = try ensureBlowfish()
+        let blowfish = try CredentialStore.blowfishSecret()
         let ftpPassword = try ensureFTPAccount()
         report.ftpPassword = ftpPassword
-        guard let databasePassword = KeychainStore.get(account: KeychainStore.databaseAccount) else {
+        guard let databasePassword = CredentialStore.get(account: CredentialStore.databaseAccount) else {
             throw StackError.message("The MariaDB password is missing from the credential store.")
         }
         try configs.writeWebFiles(
@@ -72,7 +72,7 @@ struct StackBootstrap {
         if result.status != 0 {
             throw StackError.command("mariadb-install-db", result.combined)
         }
-        if let password = KeychainStore.get(account: KeychainStore.databaseAccount), !password.isEmpty {
+        if let password = CredentialStore.get(account: CredentialStore.databaseAccount), !password.isEmpty {
             try applyRootPasswordViaBootstrap(datadir: targetDir, password: password)
         }
     }
@@ -124,7 +124,7 @@ struct StackBootstrap {
         if noAuthTCP.status == 0 || isAccessDenied(noAuthTCP) {
             return true
         }
-        if let existing = KeychainStore.get(account: KeychainStore.databaseAccount) {
+        if let existing = CredentialStore.get(account: CredentialStore.databaseAccount) {
             let authTCP = mysql(port: port, password: existing, sql: "SELECT 1", useSocket: false)
             if authTCP.status == 0 || isAccessDenied(authTCP) {
                 return true
@@ -135,7 +135,7 @@ struct StackBootstrap {
             if noAuthSocket.status == 0 || isAccessDenied(noAuthSocket) {
                 return true
             }
-            if let existing = KeychainStore.get(account: KeychainStore.databaseAccount) {
+            if let existing = CredentialStore.get(account: CredentialStore.databaseAccount) {
                 let authSocket = mysql(port: port, password: existing, sql: "SELECT 1", useSocket: true)
                 if authSocket.status == 0 || isAccessDenied(authSocket) {
                     return true
@@ -150,7 +150,7 @@ struct StackBootstrap {
     }
 
     func ensureDatabasePassword(port: Int, settings: CampSettings) throws -> String? {
-        let existing = KeychainStore.get(account: KeychainStore.databaseAccount)
+        let existing = CredentialStore.get(account: CredentialStore.databaseAccount)
         // 1. If existing password already connects over TCP, we are done.
         if let existing, connect(port: port, password: existing, useSocket: false) {
             return nil
@@ -174,7 +174,7 @@ struct StackBootstrap {
                 throw StackError.message("MariaDB rejected the password Camp just stored.")
             }
             if existing == nil {
-                try KeychainStore.set(account: KeychainStore.databaseAccount, password: fresh)
+                try CredentialStore.set(account: CredentialStore.databaseAccount, password: fresh)
                 return fresh
             }
             return nil
@@ -231,7 +231,7 @@ struct StackBootstrap {
         guard connect(port: port, password: fresh, useSocket: false) else {
             throw StackError.message("MariaDB password reset via bootstrap completed, but Camp could not connect with the new password.")
         }
-        try KeychainStore.set(account: KeychainStore.databaseAccount, password: fresh)
+        try CredentialStore.set(account: CredentialStore.databaseAccount, password: fresh)
         return fresh
     }
 
@@ -298,15 +298,8 @@ struct StackBootstrap {
         ])
     }
 
-    private func ensureBlowfish() throws -> String {
-        if let existing = KeychainStore.get(account: KeychainStore.blowfishAccount) { return existing }
-        let secret = try Secrets.password(length: 32)
-        try KeychainStore.set(account: KeychainStore.blowfishAccount, password: secret)
-        return secret
-    }
-
     private func ensureFTPAccount() throws -> String? {
-        let existing = KeychainStore.get(account: KeychainStore.ftpAccount)
+        let existing = CredentialStore.get(account: CredentialStore.ftpAccount)
         let password: String
         if let existing {
             password = existing
@@ -324,7 +317,7 @@ struct StackBootstrap {
         try groupLine.write(to: group, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: passwd.path)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: group.path)
-        try KeychainStore.set(account: KeychainStore.ftpAccount, password: password)
+        try CredentialStore.set(account: CredentialStore.ftpAccount, password: password)
         if existing == nil {
             return password
         }

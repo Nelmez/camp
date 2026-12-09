@@ -862,7 +862,7 @@ struct SecretSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Save these passwords")
                 .font(.title2)
-            Text("They are in the login Keychain. This is the only time Camp shows the new ones together.")
+            Text("Camp keeps them in a file only your account can read. This is the only time Camp shows the new ones together.")
                 .foregroundStyle(.secondary)
             if let password = model.newDatabasePassword {
                 LabeledContent("MariaDB root") {
