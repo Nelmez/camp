@@ -20,6 +20,7 @@ package enum StackLayout {
     package static var mysqlSocket: URL { tmp.appendingPathComponent("mysql.sock") }
     package static var projectsRoot: URL { dataRoot.appendingPathComponent("projects", isDirectory: true) }
     package static var projectsConfig: URL { dataRoot.appendingPathComponent("projects.json") }
+    package static var snapshotsRoot: URL { dataRoot.appendingPathComponent("snapshots", isDirectory: true) }
 
     package static var sharedPhpMyAdmin: URL {
         let dedicated = dataRoot.appendingPathComponent("phpmyadmin", isDirectory: true)

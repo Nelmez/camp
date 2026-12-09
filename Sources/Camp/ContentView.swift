@@ -74,7 +74,7 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
         } detail: {
             VStack(alignment: .leading, spacing: 0) {
-                if let switchStatus = model.projectSwitchStatus {
+                if let switchStatus = model.projectSwitchStatus ?? model.snapshotStatus {
                     HStack(spacing: 10) {
                         ProgressView().controlSize(.small)
                         Text(switchStatus)
@@ -154,6 +154,11 @@ struct ContentView: View {
                     } label: {
                         Label("Reveal Project Folder", systemImage: "folder")
                     }
+                    Button {
+                        model.takeSnapshot()
+                    } label: {
+                        Label("Take Snapshot", systemImage: "camera")
+                    }
                     Divider()
                     Button(role: .destructive) {
                         projectToDelete = active
@@ -229,6 +234,8 @@ struct ContentView: View {
             DatabaseView()
         case .ftp:
             FTPView()
+        case .snapshots:
+            SnapshotsView()
         case .logs:
             LogsView()
         case .settings:
@@ -713,6 +720,130 @@ struct FTPView: View {
         }
         .formStyle(.grouped)
         .padding(20)
+    }
+}
+
+struct SnapshotsView: View {
+    @EnvironmentObject private var model: CampModel
+    @State private var label = ""
+    @State private var pendingRestore: ProjectSnapshot?
+    @State private var pendingDelete: ProjectSnapshot?
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    TextField("Label (optional)", text: $label, prompt: Text("Before plugin update"))
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(take)
+                    Button("Take Snapshot", action: take)
+                        .disabled(model.busy)
+                }
+                Text("A snapshot saves this project’s web files and database together. Restoring one first saves the current state as an automatic snapshot, so you can always go back.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section {
+                if model.snapshots.isEmpty {
+                    Text("No snapshots yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.snapshots) { snapshot in
+                        SnapshotRow(
+                            snapshot: snapshot,
+                            onRestore: { pendingRestore = snapshot },
+                            onDelete: { pendingDelete = snapshot }
+                        )
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("Snapshots")
+                    Spacer()
+                    if !model.snapshots.isEmpty {
+                        Button("Reveal in Finder") { model.revealSnapshots() }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(20)
+        .onAppear { model.refreshSnapshots() }
+        .confirmationDialog(
+            "Restore this snapshot?",
+            isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
+            presenting: pendingRestore
+        ) { snapshot in
+            Button("Restore") { model.restoreSnapshot(snapshot) }
+            Button("Cancel", role: .cancel) {}
+        } message: { snapshot in
+            Text("The web files\(snapshot.database == .notIncluded ? "" : " and database") of “\(model.activeProject?.name ?? "")” go back to “\(snapshot.title)”. Camp saves the current state as an automatic snapshot first.")
+        }
+        .confirmationDialog(
+            "Delete this snapshot?",
+            isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+            presenting: pendingDelete
+        ) { snapshot in
+            Button("Delete", role: .destructive) { model.deleteSnapshot(snapshot) }
+            Button("Cancel", role: .cancel) {}
+        } message: { snapshot in
+            Text("“\(snapshot.title)” (\(snapshot.formattedSize)) will be deleted permanently.")
+        }
+    }
+
+    private func take() {
+        guard !model.busy else { return }
+        model.takeSnapshot(label: label)
+        label = ""
+    }
+}
+
+struct SnapshotRow: View {
+    @EnvironmentObject private var model: CampModel
+    let snapshot: ProjectSnapshot
+    let onRestore: () -> Void
+    let onDelete: () -> Void
+
+    private var details: String {
+        [
+            snapshot.label.isEmpty ? nil : snapshot.formattedDate,
+            snapshot.contentSummary,
+            snapshot.formattedSize,
+            snapshot.kind == .automatic ? "Automatic" : nil,
+        ]
+        .compactMap { $0 }
+        .joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: snapshot.kind == .automatic ? "clock.arrow.circlepath" : "camera")
+                .foregroundStyle(.secondary)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(snapshot.title)
+                    .fontWeight(.medium)
+                    .lineLimit(1)
+                Text(details)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Button("Restore…", action: onRestore)
+                .disabled(model.busy)
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .disabled(model.busy)
+            .help("Delete snapshot")
+        }
+        .padding(.vertical, 2)
     }
 }
 

@@ -320,6 +320,10 @@ package final class ProjectManager {
         if moveToTrash && fileManager.fileExists(atPath: project.rootUrl.path) {
             try fileManager.trashItem(at: project.rootUrl, resultingItemURL: nil)
         }
+        if moveToTrash {
+            // Snapshots go with the project's files; kept files keep theirs.
+            try SnapshotStore().deleteAll(projectId: project.id, moveToTrash: true)
+        }
 
         config.projects.remove(at: index)
 
