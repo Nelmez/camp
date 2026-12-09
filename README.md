@@ -177,6 +177,18 @@ To create an unsigned local installer package and DMG preview:
 ./scripts/package-dmg.sh --local-unsigned
 ```
 
+### Tests
+
+```sh
+# Full suite: needs the stack installed under /opt/camp (starts and stops services)
+./scripts/test-camp.sh
+
+# Unit tests only: no installed stack needed; this is what CI runs
+./scripts/test-camp.sh --unit
+```
+
+CI (`.github/workflows/ci.yml`) builds Camp and runs the unit tests on an Apple silicon macOS runner for every push to `main` and every pull request.
+
 ---
 
 ## License
