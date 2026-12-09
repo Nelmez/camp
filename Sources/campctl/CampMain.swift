@@ -24,7 +24,11 @@ private func runCampCTL(_ arguments: [String]) -> Never {
     func ensureCLIConfig() -> ProjectsConfig {
         var config = ProjectManager.shared.load()
         if config.projects.isEmpty && ProjectManager.shared.hasLegacyData {
-            _ = try? ProjectManager.shared.migrateLegacy(name: "default", settings: settings, controller: controller)
+            do {
+                try ProjectManager.shared.migrateLegacy(name: "default", settings: settings, controller: controller)
+            } catch {
+                FileHandle.standardError.write(Data("Camp could not move your existing files into a project: \(error.localizedDescription)\n".utf8))
+            }
             config = ProjectManager.shared.load()
         }
         return config

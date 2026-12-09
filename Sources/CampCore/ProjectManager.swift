@@ -123,9 +123,13 @@ final class ProjectManager {
     init() {}
 
     func load() -> ProjectsConfig {
-        if let data = try? Data(contentsOf: StackLayout.projectsConfig),
-           let config = try? JSONDecoder().decode(ProjectsConfig.self, from: data) {
-            return config
+        if let data = try? Data(contentsOf: StackLayout.projectsConfig) {
+            if let config = try? JSONDecoder().decode(ProjectsConfig.self, from: data) {
+                return config
+            }
+            // Keep an unreadable projects.json aside rather than overwrite it
+            // with whatever discovery finds below.
+            preserveUnreadableConfig()
         }
 
         // Check if individual project directories exist in projectsRoot
@@ -143,11 +147,34 @@ final class ProjectManager {
         if !discovered.isEmpty {
             let active = discovered.first?.id
             let config = ProjectsConfig(activeProjectId: active, projects: discovered)
-            try? save(config: config)
+            do {
+                try save(config: config)
+            } catch {
+                NSLog("Camp: could not save discovered projects: %@", error.localizedDescription)
+            }
             return config
         }
 
         return ProjectsConfig(activeProjectId: nil, projects: [])
+    }
+
+    private func preserveUnreadableConfig() {
+        let stamp = Int(Date().timeIntervalSince1970)
+        let backup = StackLayout.projectsConfig.deletingLastPathComponent()
+            .appendingPathComponent("projects.json.unreadable-\(stamp)")
+        do {
+            try fileManager.moveItem(at: StackLayout.projectsConfig, to: backup)
+            NSLog("Camp: projects.json could not be read and was moved to %@", backup.path)
+        } catch {
+            NSLog("Camp: projects.json could not be read or moved aside: %@", error.localizedDescription)
+        }
+    }
+
+    private func writeReadme(in project: CampProject) throws {
+        let readme = project.rootUrl.appendingPathComponent("README.txt")
+        guard !fileManager.fileExists(atPath: readme.path) else { return }
+        let text = "Welcome to Camp. Upload web assets to your document root or use this folder for FTP transfers.\n"
+        try text.write(to: readme, atomically: true, encoding: .utf8)
     }
 
     func save(config: ProjectsConfig) throws {
@@ -159,9 +186,9 @@ final class ProjectManager {
 
         // Also write individual project manifests
         for project in config.projects {
-            try? fileManager.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
+            try fileManager.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
             let projectData = try encoder.encode(project)
-            try? projectData.write(to: project.manifestUrl, options: .atomic)
+            try projectData.write(to: project.manifestUrl, options: .atomic)
         }
     }
 
@@ -229,11 +256,7 @@ final class ProjectManager {
         // Create directories
         try fileManager.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: project.htdocsUrl, withIntermediateDirectories: true)
-        let readme = project.rootUrl.appendingPathComponent("README.txt")
-        if !fileManager.fileExists(atPath: readme.path) {
-            let text = "Welcome to Camp. Upload web assets to your document root or use this folder for FTP transfers.\n"
-            try? text.write(to: readme, atomically: true, encoding: .utf8)
-        }
+        try writeReadme(in: project)
         try fileManager.createDirectory(at: project.htdocsUrl.appendingPathComponent("cgi-bin"), withIntermediateDirectories: true)
 
         if features.mariadb {
@@ -244,7 +267,7 @@ final class ProjectManager {
         }
 
         // Provision template files
-        provisionTemplate(template, for: project, settings: settings)
+        try provisionTemplate(template, for: project, settings: settings)
 
         config.projects.append(project)
         if config.activeProjectId == nil {
@@ -343,11 +366,7 @@ final class ProjectManager {
         try fileManager.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: project.htdocsUrl, withIntermediateDirectories: true)
         try fileManager.createDirectory(at: project.htdocsUrl.appendingPathComponent("cgi-bin"), withIntermediateDirectories: true)
-        let readme = project.rootUrl.appendingPathComponent("README.txt")
-        if !fileManager.fileExists(atPath: readme.path) {
-            let text = "Welcome to Camp. Upload web assets to your document root or use this folder for FTP transfers.\n"
-            try? text.write(to: readme, atomically: true, encoding: .utf8)
-        }
+        try writeReadme(in: project)
 
         // 3. If MariaDB is enabled, ensure database is initialized
         if project.features.mariadb {
@@ -459,48 +478,67 @@ final class ProjectManager {
             controller.stop(service, settings: settings)
         }
 
-        try fileManager.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
-        try fileManager.createDirectory(at: project.htdocsUrl, withIntermediateDirectories: true)
-        let readme = project.rootUrl.appendingPathComponent("README.txt")
-        if !fileManager.fileExists(atPath: readme.path) {
-            let text = "Welcome to Camp. Upload web assets to your document root or use this folder for FTP transfers.\n"
-            try? text.write(to: readme, atomically: true, encoding: .utf8)
-        }
+        // The project folder is new unless an earlier attempt left one behind.
+        // Remove it again if copying fails, so a retry starts clean and the
+        // legacy data stays the only copy, untouched.
+        let createdRoot = !fileManager.fileExists(atPath: project.rootUrl.path)
+        do {
+            try fileManager.createDirectory(at: project.htdocsUrl, withIntermediateDirectories: true)
+            try writeReadme(in: project)
 
-        // Copy files from legacy htdocs (excluding phpmyadmin)
-        if fileManager.fileExists(atPath: StackLayout.htdocs.path) {
-            let items = (try? fileManager.contentsOfDirectory(atPath: StackLayout.htdocs.path)) ?? []
-            for item in items where item != "phpmyadmin" {
-                let src = StackLayout.htdocs.appendingPathComponent(item)
-                let dst = project.htdocsUrl.appendingPathComponent(item)
-                if !fileManager.fileExists(atPath: dst.path) {
-                    try? fileManager.copyItem(at: src, to: dst)
-                }
+            var failures: [String] = []
+            // Copy files from legacy htdocs (excluding phpmyadmin)
+            if fileManager.fileExists(atPath: StackLayout.htdocs.path) {
+                failures += try copyContents(
+                    of: StackLayout.htdocs,
+                    to: project.htdocsUrl,
+                    skipping: ["phpmyadmin"]
+                )
             }
-        }
-
-        // Copy legacy mysql data if present
-        if hasDB {
-            try fileManager.createDirectory(at: project.mysqlDataUrl, withIntermediateDirectories: true)
-            let items = (try? fileManager.contentsOfDirectory(atPath: StackLayout.mysqlData.path)) ?? []
-            for item in items {
-                let src = StackLayout.mysqlData.appendingPathComponent(item)
-                let dst = project.mysqlDataUrl.appendingPathComponent(item)
-                if !fileManager.fileExists(atPath: dst.path) {
-                    try? fileManager.copyItem(at: src, to: dst)
-                }
+            // Copy legacy mysql data if present
+            if hasDB {
+                try fileManager.createDirectory(at: project.mysqlDataUrl, withIntermediateDirectories: true)
+                failures += try copyContents(of: StackLayout.mysqlData, to: project.mysqlDataUrl, skipping: [])
             }
-        }
+            if !failures.isEmpty {
+                throw StackError.message(
+                    "Camp could not copy these items into the new project, so nothing was migrated. "
+                        + "Your original files are unchanged.\n" + failures.joined(separator: "\n")
+                )
+            }
 
-        config.projects.append(project)
-        config.activeProjectId = project.id
-        try save(config: config)
+            config.projects.append(project)
+            config.activeProjectId = project.id
+            try save(config: config)
+        } catch {
+            if createdRoot {
+                try? fileManager.removeItem(at: project.rootUrl)
+            }
+            throw error
+        }
 
         // Switch to the newly migrated project
         return try switchProject(to: project.id, settings: settings, controller: controller)
     }
 
-    func provisionTemplate(_ template: ProjectTemplate, for project: CampProject, settings: CampSettings) {
+    /// Copies every item of `source` into `destination`, keeping items that
+    /// already exist there. Returns one line per item that failed to copy.
+    private func copyContents(of source: URL, to destination: URL, skipping: Set<String>) throws -> [String] {
+        var failures: [String] = []
+        for item in try fileManager.contentsOfDirectory(atPath: source.path) where !skipping.contains(item) {
+            let src = source.appendingPathComponent(item)
+            let dst = destination.appendingPathComponent(item)
+            guard !fileManager.fileExists(atPath: dst.path) else { continue }
+            do {
+                try fileManager.copyItem(at: src, to: dst)
+            } catch {
+                failures.append("\(src.path): \(error.localizedDescription)")
+            }
+        }
+        return failures
+    }
+
+    func provisionTemplate(_ template: ProjectTemplate, for project: CampProject, settings: CampSettings) throws {
         let htdocs = project.htdocsUrl
         let projectName = project.name
         let port = settings.mariadbPort
@@ -530,7 +568,7 @@ final class ProjectManager {
             </body>
             </html>
             """
-            try? html.write(to: htdocs.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
+            try html.write(to: htdocs.appendingPathComponent("index.html"), atomically: true, encoding: .utf8)
 
         case .php:
             let php = """
@@ -578,7 +616,7 @@ final class ProjectManager {
             </body>
             </html>
             """
-            try? php.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
+            try php.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
 
         case .wordpress:
             let wpIndex = """
@@ -648,7 +686,7 @@ final class ProjectManager {
             </body>
             </html>
             """
-            try? wpIndex.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
+            try wpIndex.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
 
         case .phpmyadmin:
             let pmaIndex = """
@@ -734,7 +772,7 @@ final class ProjectManager {
             </body>
             </html>
             """
-            try? pmaIndex.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
+            try pmaIndex.write(to: htdocs.appendingPathComponent("index.php"), atomically: true, encoding: .utf8)
         }
     }
 }
