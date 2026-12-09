@@ -51,7 +51,9 @@ for directory in \
   "$DATA/ftp" "$DATA/tmp" "$DATA/run"; do
   install -d -o "$user" -g "$group" -m 755 "$directory"
 done
-install -d -m 777 /opt/camp/var
+# Build scratch space for scripts/build-stack.sh. It belongs to the Camp user
+# rather than being world-writable, so other accounts cannot plant sources.
+install -d -o "$user" -g "$group" -m 755 /opt/camp/var
 
 if [[ ! -f "$DATA/htdocs/phpmyadmin/index.php" ]]; then
   archive="$APP/Contents/Resources/Camp/stack/phpmyadmin.tar.xz"
