@@ -12,6 +12,7 @@ Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and p
 - **Multiple Projects:** Create isolated projects, each with its own document root, its own MariaDB data directory, and its own set of enabled services. Switching projects reconfigures Apache, MariaDB, and ProFTPD and stops services the new project doesn't use.
 - **Health Dashboard:** Live CPU and memory graphs for each service over the last five minutes, MariaDB's slow queries (over 1 second), and alerts in the app, the menu bar, and (if you turn them on in Settings) macOS notifications when a service stays busy, uses too much memory, or MariaDB logs a burst of slow queries. The limits are adjustable.
 - **Request Inspector:** Turn on recording in Settings or the Requests section to see every PHP request to your sites live, with its request and response headers, status, time taken, peak memory, and the SQL it ran (matched from MariaDB's general log by the connections the request opened). It is off by default because it slows pages a little and grows the logs. Authorization headers are hidden and phpMyAdmin requests are skipped.
+- **Database Import and Export:** Drop a `.sql`, `.sql.gz` or `.zip` dump on the Database tab to load it into the active project's MariaDB, with a progress bar and a plain-language error if it fails. Export any database back to `.sql` or `.sql.gz`. phpMyAdmin stays available for everything else.
 - **Starter Templates:** New projects can start from a Blank (HTML), Basic PHP, WordPress Ready, or phpMyAdmin Test template.
 - **Complete Stack:**
   - **Apache 2.4** (with SSL support)
@@ -142,6 +143,25 @@ camp project delete <name-or-id> [--trash]
 ```
 
 Without feature flags, the template decides which services are on: `blank` and `php` enable Apache, `wordpress` adds MariaDB, and `phpmyadmin` adds MariaDB and phpMyAdmin. `--phpmyadmin` turns on Apache and MariaDB as well. Without `--trash`, `delete` leaves the project folder on disk.
+
+### Databases
+
+```sh
+# List the active project's databases
+camp db list
+
+# Import a dump (.sql, .sql.gz, or a .zip with a .sql inside)
+camp db import ~/Downloads/lesson.sql
+camp db import lesson.sql.gz --into shop --replace
+camp db import homework.zip --entry homework/shop.sql
+camp db import full-server.sql --as-in-file
+
+# Export a database; a name ending in .gz is compressed
+camp db export shop
+camp db export shop ~/Desktop/shop.sql.gz
+```
+
+Imports stream the file straight into the `mariadb` client, so they are not limited by PHP's upload size the way phpMyAdmin is. By default everything goes into one database: the one the dump creates, or one named after the file, created with `utf8mb4` if it does not exist. The dump's own `CREATE DATABASE`, `DROP DATABASE` and `USE` lines are skipped, so a dump made on another machine loads under whatever name you pick. `--into` picks the database, `--replace` empties it first, and `--as-in-file` runs those lines instead (for dumps of several databases). If an import into a new database fails, Camp removes the half-imported database. MariaDB starts automatically if it is not running. Exports include `CREATE DATABASE` and `USE`, so phpMyAdmin or `mariadb < file` can load them too.
 
 ---
 
