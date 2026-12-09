@@ -58,6 +58,12 @@ struct ServiceController {
         if status(service, settings: settings) == .running {
             return
         }
+        // Fail early with a clear message when another app (for example a
+        // Homebrew MySQL on 3306) already holds one of the service's ports,
+        // instead of a generic "did not stay running" after the timeout.
+        if let conflict = PortCheck.firstConflict(for: service, settings: settings) {
+            throw StackError.message(conflict.message)
+        }
         if service == .mariadb {
             // Remove any stale socket file left from an unclean shutdown
             if FileManager.default.fileExists(atPath: StackLayout.mysqlSocket.path) {
