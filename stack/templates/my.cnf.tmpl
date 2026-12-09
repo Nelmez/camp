@@ -8,6 +8,11 @@ character-set-server = utf8mb4
 collation-server = utf8mb4_unicode_ci
 innodb_buffer_pool_size = 128M
 skip-name-resolve
+# Camp's Health view reads this log. Keep long_query_time in sync with
+# SlowQueryLog.thresholdSeconds.
+slow_query_log = 1
+slow_query_log_file = "{{LOGS}}/mariadb-slow.log"
+long_query_time = 1
 
 [client]
 port = {{MARIADB_PORT}}

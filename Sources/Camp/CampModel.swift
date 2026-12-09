@@ -31,13 +31,40 @@ final class CampModel: ObservableObject {
     @Published var hasProjects = false
     @Published var projectSwitchStatus: String?
 
+    // Health
+    @Published var health = HealthHistory()
+    @Published var slowQueries: [SlowQuery] = []
+    @Published var healthAlerts: [HealthAlert] = []
+    @Published var thresholds = HealthThresholds.load() {
+        didSet {
+            guard thresholds != oldValue else { return }
+            thresholds.save()
+            evaluateHealth()
+        }
+    }
+
     private let controller = ServiceController()
     private var refreshing = false
+    private var slowLogStamp: String?
+    private var pollTask: Task<Void, Never>?
 
     init() {
         settings = CampSettings.load()
         stackInstalled = StackLayout.installed
         refreshProjects()
+        startPolling()
+    }
+
+    /// Polls service state every two seconds, also while the window is
+    /// closed, so the menu bar and health alerts stay current.
+    private func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     var availableSections: [CampSection] {
@@ -49,6 +76,7 @@ final class CampModel: ObservableObject {
         if active.features.mariadb { sections.append(.database) }
         if active.features.ftp { sections.append(.ftp) }
         sections.append(.logs)
+        sections.append(.health)
         sections.append(.settings)
         return sections
     }
@@ -109,16 +137,57 @@ final class CampModel: ObservableObject {
         stackInstalled = StackLayout.installed
         guard stackInstalled, !refreshing else { return }
         refreshing = true
+        let previousStamp = slowLogStamp
         Task.detached {
             let controller = ServiceController()
             let result = controller.allStatesAndMetrics()
+            // Only reparse the slow log when it changed since the last poll.
+            let stamp = LogFile.stamp(of: SlowQueryLog.file)
+            let slow: [SlowQuery]? = stamp != previousStamp ? SlowQueryLog.read() : nil
             await MainActor.run {
                 self.apache = result.states[.apache] ?? .stopped
                 self.mariadb = result.states[.mariadb] ?? .stopped
                 self.proftpd = result.states[.proftpd] ?? .stopped
                 self.metrics = result.metrics
+                self.health.record(result.metrics)
+                if let slow {
+                    self.slowQueries = slow
+                    self.slowLogStamp = stamp
+                }
+                self.evaluateHealth()
                 self.refreshing = false
             }
+        }
+    }
+
+    func evaluateHealth() {
+        let current = HealthMonitor.alerts(history: health, slowQueries: slowQueries, thresholds: thresholds)
+        let fresh = HealthMonitor.newAlerts(current, since: healthAlerts)
+        if current != healthAlerts {
+            healthAlerts = current
+        }
+        if thresholds.notify && !fresh.isEmpty {
+            HealthNotifier.post(fresh)
+        }
+    }
+
+    func clearSlowQueries() {
+        do {
+            try LogFile.truncate(SlowQueryLog.file)
+            slowQueries = []
+            slowLogStamp = LogFile.stamp(of: SlowQueryLog.file)
+            evaluateHealth()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func openSlowQueryLog() {
+        let url = SlowQueryLog.file
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.open(url)
+        } else {
+            notice = "MariaDB has not logged a slow query yet."
         }
     }
 

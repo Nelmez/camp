@@ -29,7 +29,7 @@ struct CampApp: App {
             MenuBarView()
                 .environmentObject(model)
         } label: {
-            Image(systemName: model.anyRunning ? "server.rack" : "power")
+            Image(systemName: !model.healthAlerts.isEmpty ? "exclamationmark.triangle" : (model.anyRunning ? "server.rack" : "power"))
         }
         .menuBarExtraStyle(.menu)
     }

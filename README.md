@@ -10,6 +10,7 @@ Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and p
 
 - **Native macOS Experience:** SwiftUI control panel and menu bar extra to start, stop, and restart services individually or all at once, with live CPU and memory use per service.
 - **Multiple Projects:** Create isolated projects, each with its own document root, its own MariaDB data directory, and its own set of enabled services. Switching projects reconfigures Apache, MariaDB, and ProFTPD and stops services the new project doesn't use.
+- **Health Dashboard:** Live CPU and memory graphs for each service over the last five minutes, MariaDB's slow queries (over 1 second), and alerts in the app, the menu bar, and macOS notifications when a service stays busy, uses too much memory, or MariaDB logs a burst of slow queries. The limits are adjustable.
 - **Starter Templates:** New projects can start from a Blank (HTML), Basic PHP, WordPress Ready, or phpMyAdmin Test template.
 - **Complete Stack:**
   - **Apache 2.4** (with SSL support)

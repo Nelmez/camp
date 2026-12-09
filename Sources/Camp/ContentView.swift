@@ -24,9 +24,9 @@ struct ContentView: View {
             model.refresh()
             model.refreshVersions()
             model.refreshLogs()
+            // CampModel polls service state itself; only logs refresh here.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                model.refresh()
                 if model.section == .logs { model.refreshLogs() }
             }
         }
@@ -67,6 +67,7 @@ struct ContentView: View {
                 Divider()
                 List(model.availableSections, selection: $model.section) { section in
                     Label(section.title, systemImage: section.symbol)
+                        .badge(section == .health ? model.healthAlerts.count : 0)
                         .tag(section)
                 }
                 .listStyle(.sidebar)
@@ -231,6 +232,8 @@ struct ContentView: View {
             FTPView()
         case .logs:
             LogsView()
+        case .health:
+            HealthView()
         case .settings:
             SettingsView()
         }
@@ -832,6 +835,17 @@ struct MenuBarView: View {
                         }
                     }
                 }
+            }
+            Divider()
+        }
+        if !model.healthAlerts.isEmpty {
+            ForEach(model.healthAlerts) { alert in
+                Text("⚠︎ \(alert.message)")
+            }
+            Button("Show Health") {
+                model.section = .health
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
             }
             Divider()
         }
