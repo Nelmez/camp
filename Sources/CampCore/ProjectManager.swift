@@ -1,14 +1,14 @@
 import Foundation
 
-enum ProjectTemplate: String, Codable, CaseIterable, Identifiable {
+package enum ProjectTemplate: String, Codable, CaseIterable, Identifiable {
     case blank
     case php
     case wordpress
     case phpmyadmin
 
-    var id: String { rawValue }
+    package var id: String { rawValue }
 
-    var title: String {
+    package var title: String {
         switch self {
         case .blank: return "Blank (HTML)"
         case .php: return "Basic PHP"
@@ -17,7 +17,7 @@ enum ProjectTemplate: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var subtitle: String {
+    package var subtitle: String {
         switch self {
         case .blank: return "Minimal HTML5 template"
         case .php: return "PHP test script with phpinfo()"
@@ -26,7 +26,7 @@ enum ProjectTemplate: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var icon: String {
+    package var icon: String {
         switch self {
         case .blank: return "doc.text"
         case .php: return "chevron.left.forwardslash.chevron.right"
@@ -36,13 +36,13 @@ enum ProjectTemplate: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-struct ProjectFeatures: Codable, Equatable {
-    var apache: Bool
-    var mariadb: Bool
-    var phpMyAdmin: Bool
-    var ftp: Bool
+package struct ProjectFeatures: Codable, Equatable {
+    package var apache: Bool
+    package var mariadb: Bool
+    package var phpMyAdmin: Bool
+    package var ftp: Bool
 
-    init(apache: Bool = true, mariadb: Bool = true, phpMyAdmin: Bool = true, ftp: Bool = false) {
+    package init(apache: Bool = true, mariadb: Bool = true, phpMyAdmin: Bool = true, ftp: Bool = false) {
         self.apache = apache
         self.mariadb = mariadb
         // phpMyAdmin requires MariaDB and Apache
@@ -50,10 +50,10 @@ struct ProjectFeatures: Codable, Equatable {
         self.ftp = ftp
     }
 
-    static let all = ProjectFeatures(apache: true, mariadb: true, phpMyAdmin: true, ftp: true)
-    static let standard = ProjectFeatures(apache: true, mariadb: true, phpMyAdmin: true, ftp: false)
+    package static let all = ProjectFeatures(apache: true, mariadb: true, phpMyAdmin: true, ftp: true)
+    package static let standard = ProjectFeatures(apache: true, mariadb: true, phpMyAdmin: true, ftp: false)
 
-    var summary: String {
+    package var summary: String {
         var items: [String] = []
         if apache { items.append("Apache") }
         if mariadb { items.append("MariaDB") }
@@ -63,14 +63,14 @@ struct ProjectFeatures: Codable, Equatable {
     }
 }
 
-struct CampProject: Codable, Identifiable, Equatable {
-    var id: String
-    var name: String
-    var createdAt: Date
-    var features: ProjectFeatures
-    var template: ProjectTemplate?
+package struct CampProject: Codable, Identifiable, Equatable {
+    package var id: String
+    package var name: String
+    package var createdAt: Date
+    package var features: ProjectFeatures
+    package var template: ProjectTemplate?
 
-    init(
+    package init(
         id: String = UUID().uuidString.lowercased(),
         name: String,
         createdAt: Date = Date(),
@@ -84,45 +84,45 @@ struct CampProject: Codable, Identifiable, Equatable {
         self.template = template
     }
 
-    var rootUrl: URL {
+    package var rootUrl: URL {
         StackLayout.projectsRoot.appendingPathComponent(id, isDirectory: true)
     }
 
-    var htdocsUrl: URL {
+    package var htdocsUrl: URL {
         rootUrl.appendingPathComponent("htdocs", isDirectory: true)
     }
 
-    var mysqlDataUrl: URL {
+    package var mysqlDataUrl: URL {
         rootUrl.appendingPathComponent("mysql", isDirectory: true)
     }
 
-    var manifestUrl: URL {
+    package var manifestUrl: URL {
         rootUrl.appendingPathComponent("project.json")
     }
 
-    var isMariaDBInitialized: Bool {
+    package var isMariaDBInitialized: Bool {
         FileManager.default.fileExists(atPath: mysqlDataUrl.appendingPathComponent("mysql").path)
     }
 }
 
-struct ProjectsConfig: Codable {
-    var activeProjectId: String?
-    var projects: [CampProject]
+package struct ProjectsConfig: Codable {
+    package var activeProjectId: String?
+    package var projects: [CampProject]
 
-    init(activeProjectId: String? = nil, projects: [CampProject] = []) {
+    package init(activeProjectId: String? = nil, projects: [CampProject] = []) {
         self.activeProjectId = activeProjectId
         self.projects = projects
     }
 }
 
-final class ProjectManager {
-    static let shared = ProjectManager()
+package final class ProjectManager {
+    package static let shared = ProjectManager()
 
     private let fileManager = FileManager.default
 
-    init() {}
+    package init() {}
 
-    func load() -> ProjectsConfig {
+    package func load() -> ProjectsConfig {
         if let data = try? Data(contentsOf: StackLayout.projectsConfig) {
             if let config = try? JSONDecoder().decode(ProjectsConfig.self, from: data) {
                 return config
@@ -177,7 +177,7 @@ final class ProjectManager {
         try text.write(to: readme, atomically: true, encoding: .utf8)
     }
 
-    func save(config: ProjectsConfig) throws {
+    package func save(config: ProjectsConfig) throws {
         try StackLayout.ensureDataDirectories()
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -192,18 +192,18 @@ final class ProjectManager {
         }
     }
 
-    func getActiveProject(in config: ProjectsConfig) -> CampProject? {
+    package func getActiveProject(in config: ProjectsConfig) -> CampProject? {
         guard let id = config.activeProjectId else {
             return config.projects.first
         }
         return config.projects.first { $0.id == id } ?? config.projects.first
     }
 
-    var activeProject: CampProject? {
+    package var activeProject: CampProject? {
         getActiveProject(in: load())
     }
 
-    func sanitizeId(name: String, existingProjects: [CampProject]) -> String {
+    package func sanitizeId(name: String, existingProjects: [CampProject]) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let allowed = CharacterSet.alphanumerics
         var slug = trimmed.unicodeScalars
@@ -229,7 +229,7 @@ final class ProjectManager {
     }
 
     @discardableResult
-    func createProject(
+    package func createProject(
         name: String,
         id: String? = nil,
         features: ProjectFeatures,
@@ -277,7 +277,7 @@ final class ProjectManager {
         return project
     }
 
-    func updateProject(_ project: CampProject, settings: CampSettings, controller: ServiceController) throws {
+    package func updateProject(_ project: CampProject, settings: CampSettings, controller: ServiceController) throws {
         var config = load()
         guard let index = config.projects.firstIndex(where: { $0.id == project.id }) else {
             throw StackError.message("Project '\(project.name)' not found.")
@@ -297,7 +297,7 @@ final class ProjectManager {
         }
     }
 
-    func deleteProject(
+    package func deleteProject(
         id: String,
         moveToTrash: Bool,
         settings: CampSettings,
@@ -338,7 +338,7 @@ final class ProjectManager {
     }
 
     @discardableResult
-    func switchProject(
+    package func switchProject(
         to target: String,
         settings: CampSettings,
         controller: ServiceController
@@ -419,7 +419,7 @@ final class ProjectManager {
         return project
     }
 
-    func updateFTPUserHome(home: URL) throws {
+    package func updateFTPUserHome(home: URL) throws {
         let passwd = StackLayout.conf.appendingPathComponent("ftpd.passwd")
         guard fileManager.fileExists(atPath: passwd.path),
               let text = try? String(contentsOf: passwd, encoding: .utf8) else {
@@ -442,7 +442,7 @@ final class ProjectManager {
         try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: passwd.path)
     }
 
-    var hasLegacyData: Bool {
+    package var hasLegacyData: Bool {
         let htdocsItems = (try? fileManager.contentsOfDirectory(atPath: StackLayout.htdocs.path)) ?? []
         let userHtdocs = htdocsItems.filter { $0 != "phpmyadmin" && !$0.hasPrefix(".") }
         let mysqlItems = (try? fileManager.contentsOfDirectory(atPath: StackLayout.mysqlData.path)) ?? []
@@ -450,7 +450,7 @@ final class ProjectManager {
     }
 
     @discardableResult
-    func migrateLegacy(
+    package func migrateLegacy(
         name: String = "Default Project",
         settings: CampSettings,
         controller: ServiceController
@@ -538,7 +538,7 @@ final class ProjectManager {
         return failures
     }
 
-    func provisionTemplate(_ template: ProjectTemplate, for project: CampProject, settings: CampSettings) throws {
+    package func provisionTemplate(_ template: ProjectTemplate, for project: CampProject, settings: CampSettings) throws {
         let (templateName, fileName): (String, String)
         switch template {
         case .blank: (templateName, fileName) = ("project-blank.html.tmpl", "index.html")
@@ -555,7 +555,7 @@ final class ProjectManager {
         try text.write(to: project.htdocsUrl.appendingPathComponent(fileName), atomically: true, encoding: .utf8)
     }
 
-    static func htmlEscaped(_ text: String) -> String {
+    package static func htmlEscaped(_ text: String) -> String {
         text.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;")
@@ -564,7 +564,7 @@ final class ProjectManager {
     }
 
     /// Contents for a single-quoted PHP string literal.
-    static func phpSingleQuoted(_ text: String) -> String {
+    package static func phpSingleQuoted(_ text: String) -> String {
         text.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "'", with: "\\'")
     }

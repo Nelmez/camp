@@ -1,17 +1,17 @@
 import Foundation
 
-struct CampSettings: Codable, Equatable {
-    var apachePort: Int
-    var apacheSSLPort: Int
-    var mariadbPort: Int
-    var ftpPort: Int
-    var bindAllInterfaces: Bool
-    var launchAtLogin: Bool
-    var usePrivilegedPorts: Bool
+package struct CampSettings: Codable, Equatable {
+    package var apachePort: Int
+    package var apacheSSLPort: Int
+    package var mariadbPort: Int
+    package var ftpPort: Int
+    package var bindAllInterfaces: Bool
+    package var launchAtLogin: Bool
+    package var usePrivilegedPorts: Bool
 
-    static let storageKey = "settings"
+    package static let storageKey = "settings"
 
-    static let standard = CampSettings(
+    package static let standard = CampSettings(
         apachePort: 8080,
         apacheSSLPort: 8443,
         mariadbPort: 3306,
@@ -21,9 +21,9 @@ struct CampSettings: Codable, Equatable {
         usePrivilegedPorts: false
     )
 
-    var bindAddress: String { bindAllInterfaces ? "0.0.0.0" : "127.0.0.1" }
+    package var bindAddress: String { bindAllInterfaces ? "0.0.0.0" : "127.0.0.1" }
 
-    func validated() throws -> CampSettings {
+    package func validated() throws -> CampSettings {
         let copy = self
         if copy.usePrivilegedPorts {
             throw StackError.message("Standard ports are unavailable in this release. Use ports above 1024.")
@@ -41,7 +41,7 @@ struct CampSettings: Codable, Equatable {
         return copy
     }
 
-    static func load() -> CampSettings {
+    package static func load() -> CampSettings {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               var settings = try? JSONDecoder().decode(CampSettings.self, from: data) else {
             return .standard
@@ -59,21 +59,21 @@ struct CampSettings: Codable, Equatable {
         return settings
     }
 
-    func save() {
+    package func save() {
         if let data = try? JSONEncoder().encode(self) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }
     }
 }
 
-enum LogKind: String, CaseIterable, Identifiable {
+package enum LogKind: String, CaseIterable, Identifiable {
     case apache
     case mariadb
     case proftpd
 
-    var id: String { rawValue }
+    package var id: String { rawValue }
 
-    var title: String {
+    package var title: String {
         switch self {
         case .apache: return "Apache"
         case .mariadb: return "MariaDB"
@@ -81,7 +81,7 @@ enum LogKind: String, CaseIterable, Identifiable {
         }
     }
 
-    var file: URL {
+    package var file: URL {
         switch self {
         case .apache: return StackLayout.logs.appendingPathComponent("apache-error.log")
         case .mariadb: return StackLayout.logs.appendingPathComponent("mariadb.launchd.log")
@@ -90,16 +90,16 @@ enum LogKind: String, CaseIterable, Identifiable {
     }
 }
 
-enum CampSection: String, CaseIterable, Identifiable {
+package enum CampSection: String, CaseIterable, Identifiable {
     case web
     case database
     case ftp
     case logs
     case settings
 
-    var id: String { rawValue }
+    package var id: String { rawValue }
 
-    var title: String {
+    package var title: String {
         switch self {
         case .web: return "Web"
         case .database: return "Database"
@@ -109,7 +109,7 @@ enum CampSection: String, CaseIterable, Identifiable {
         }
     }
 
-    var symbol: String {
+    package var symbol: String {
         switch self {
         case .web: return "globe"
         case .database: return "cylinder"

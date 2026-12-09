@@ -1,7 +1,9 @@
 import Foundation
 
-struct ConfigWriter {
-    func write(settings: CampSettings, project: CampProject? = nil) throws {
+package struct ConfigWriter {
+    package init() {}
+
+    package func write(settings: CampSettings, project: CampProject? = nil) throws {
         try StackLayout.ensureDataDirectories()
         if let project {
             try FileManager.default.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
@@ -20,7 +22,7 @@ struct ConfigWriter {
         try writeAutostart(settings)
     }
 
-    func writeApacheConfig(settings: CampSettings, project: CampProject? = nil) throws {
+    package func writeApacheConfig(settings: CampSettings, project: CampProject? = nil) throws {
         try StackLayout.ensureDataDirectories()
         if let project {
             try FileManager.default.createDirectory(at: project.rootUrl, withIntermediateDirectories: true)
@@ -58,7 +60,7 @@ struct ConfigWriter {
         try writeFile(StackLayout.conf.appendingPathComponent("httpd.conf"), rendered)
     }
 
-    func writeWebFiles(databasePassword: String, port: Int, blowfish: String, bindAllInterfaces: Bool, project: CampProject? = nil) throws {
+    package func writeWebFiles(databasePassword: String, port: Int, blowfish: String, bindAllInterfaces: Bool, project: CampProject? = nil) throws {
         let php = """
         <?php
         return [

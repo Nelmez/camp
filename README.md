@@ -166,12 +166,6 @@ cd camp
 swift build -c release
 ```
 
-Run the test suite (compiles `CampCore` with the tests via `swiftc`):
-
-```sh
-./scripts/test-camp.sh
-```
-
 To create an unsigned local installer package and DMG preview:
 
 ```sh
@@ -182,11 +176,11 @@ To create an unsigned local installer package and DMG preview:
 ### Tests
 
 ```sh
-# Full suite: needs the stack installed under /opt/camp (starts and stops services)
-./scripts/test-camp.sh
+# Unit tests (Swift Testing, Tests/CampCoreTests): no installed stack needed; CI runs these
+swift test
 
-# Unit tests only: no installed stack needed; this is what CI runs
-./scripts/test-camp.sh --unit
+# Integration tests: need the stack installed under /opt/camp (start and stop services)
+./scripts/test-camp.sh
 ```
 
 CI (`.github/workflows/ci.yml`) builds Camp and runs the unit tests on an Apple silicon macOS runner for every push to `main` and every pull request.

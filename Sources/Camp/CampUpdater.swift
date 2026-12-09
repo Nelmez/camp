@@ -1,4 +1,5 @@
 import Foundation
+import CampCore
 import Sparkle
 
 @MainActor
