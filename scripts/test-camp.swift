@@ -207,17 +207,19 @@ func testSecrets() {
     }
 }
 
-func testKeychainAndFallbackStore() {
-    print("\n--- Test: KeychainStore & Fallback Store ---")
+func testCredentialStore() {
+    print("\n--- Test: CredentialStore ---")
     let testAccount = "camp-test-\(UUID().uuidString)"
     let testSecret = "test-secret-\(UUID().uuidString)"
 
     do {
-        try KeychainStore.set(account: testAccount, password: testSecret)
-        let retrieved = KeychainStore.get(account: testAccount)
+        try CredentialStore.set(account: testAccount, password: testSecret)
+        let retrieved = CredentialStore.get(account: testAccount)
         assert(retrieved == testSecret, "Retrieved password matches stored password")
 
-        // Check fallback file attributes
+        try CredentialStore.remove(account: testAccount)
+        assert(CredentialStore.get(account: testAccount) == nil, "Removed password is gone")
+
         let attrs = try FileManager.default.attributesOfItem(atPath: StackLayout.credentials.path)
         if let perms = attrs[.posixPermissions] as? NSNumber {
             assert(perms.intValue == 0o600, ".credentials file permissions are strictly 0600 (got \(String(perms.intValue, radix: 8)))")
@@ -225,7 +227,7 @@ func testKeychainAndFallbackStore() {
             assert(false, "Could not read .credentials permissions")
         }
     } catch {
-        assert(false, "KeychainStore operations threw error: \(error)")
+        assert(false, "CredentialStore operations threw error: \(error)")
     }
 }
 
@@ -390,7 +392,7 @@ func testPHPDatabaseConnectivity() {
             controller.stop(.mariadb, settings: settings)
         }
 
-        let password = KeychainStore.get(account: KeychainStore.databaseAccount) ?? ""
+        let password = CredentialStore.get(account: CredentialStore.databaseAccount) ?? ""
         let port = settings.mariadbPort
         let socket = StackLayout.mysqlSocket.path
 
@@ -460,7 +462,7 @@ func testProFTPDLifecycleAndLogin() {
 
         assert(controller.status(.proftpd, settings: settings) == .running, "ProFTPD is running after start")
 
-        let ftpPassword = KeychainStore.get(account: KeychainStore.ftpAccount) ?? ""
+        let ftpPassword = CredentialStore.get(account: CredentialStore.ftpAccount) ?? ""
         let curlResult = Shell.run(
             executable: "/usr/bin/curl",
             arguments: [
@@ -633,7 +635,7 @@ enum CampTests {
             finish()
         }
 
-        testKeychainAndFallbackStore()
+        testCredentialStore()
         testMachOExternalDependencies()
         testStackLayoutAndBinaries()
         testConfigurationSyntax()

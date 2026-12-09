@@ -366,8 +366,8 @@ final class ProjectManager {
 
         // 5. Update credentials files for phpMyAdmin
         if project.features.mariadb {
-            let password = KeychainStore.get(account: KeychainStore.databaseAccount) ?? ""
-            let blowfish = KeychainStore.get(account: KeychainStore.blowfishAccount) ?? (try? Secrets.password(length: 32)) ?? "abcdef0123456789abcdef0123456789"
+            let password = CredentialStore.get(account: CredentialStore.databaseAccount) ?? ""
+            let blowfish = try CredentialStore.blowfishSecret()
             try ConfigWriter().writeWebFiles(
                 databasePassword: password,
                 port: validatedSettings.mariadbPort,

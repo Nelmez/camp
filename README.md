@@ -19,7 +19,7 @@ Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and p
   - **ProFTPD 1.3.9**
   - **phpMyAdmin 5.2** (pre-installed and pre-configured)
 - **User-Space & Rootless:** Services run as your user on ports above 1024, without `sudo`.
-- **Zero-Config Bootstrap:** Creates configuration files, initializes MariaDB, and stores generated credentials in the macOS Keychain on first launch.
+- **Zero-Config Bootstrap:** Creates configuration files, initializes MariaDB, and stores generated credentials in a file only your account can read on first launch.
 - **Built-in CLI:** Manage services and projects from the terminal with the same `Camp` binary.
 - **Sparkle Updates:** In-app updates via Check for Updates, delivered as EdDSA-signed zip archives.
 
@@ -50,7 +50,9 @@ Existing installations update themselves through **Check for Updates…** in the
 
 Ports and "Listen on all interfaces" can be changed in **Settings**. By default services only listen on `127.0.0.1`.
 
-> Generated passwords for MariaDB and FTP are saved in your macOS Keychain. Copy them from the Database and FTP tabs, or print them with `Camp passwords`.
+> Generated passwords for MariaDB and FTP are shown after the first setup. Copy them from the Database and FTP tabs, or print them with `Camp passwords`.
+>
+> Camp keeps them in `/Library/Application Support/Camp/conf/.credentials`, readable only by your account (mode 600). phpMyAdmin needs the MariaDB password too, so it is also in `conf/camp-web.php` with the same permissions. Camp does not use the Keychain: its ad-hoc signature changes with each update, so the Keychain would ask for access after every update. Passwords that older versions put in the Keychain move into the file the first time Camp reads them.
 
 ---
 
@@ -105,7 +107,7 @@ camp status
 camp start [apache|mariadb|proftpd|all]
 camp stop [apache|mariadb|proftpd|all]
 
-# Print the MariaDB and FTP passwords from the Keychain
+# Print the MariaDB and FTP passwords
 camp passwords
 
 # Run first-time setup and print any newly generated passwords

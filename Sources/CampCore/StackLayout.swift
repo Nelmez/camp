@@ -81,7 +81,6 @@ enum StackLayout {
 enum StackError: LocalizedError {
     case message(String)
     case command(String, String)
-    case keychain(OSStatus)
 
     var errorDescription: String? {
         switch self {
@@ -91,8 +90,6 @@ enum StackError: LocalizedError {
             let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty { return "\(name) failed." }
             return "\(name) failed.\n\(trimmed)"
-        case .keychain(let status):
-            return "Keychain returned \(status)."
         }
     }
 }

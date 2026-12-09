@@ -90,48 +90,96 @@ enum Shell {
     }
 }
 
-enum KeychainStore {
+/// Camp's generated passwords (MariaDB root, FTP, phpMyAdmin blowfish secret).
+///
+/// The store is `conf/.credentials`: a JSON file readable only by the user who
+/// owns Camp's data folder (mode 0600). This is deliberate. The MariaDB root
+/// password must also sit in `conf/camp-web.php` so phpMyAdmin can log in, and
+/// Camp's ad-hoc signature changes with every update, so Keychain items it
+/// creates would prompt for access after each update. Earlier builds also
+/// wrote to the login Keychain; those items are read once, without any UI, to
+/// migrate them into the file.
+enum CredentialStore {
     static let service = "com.nelmez.camp"
     static let databaseAccount = "mariadb-root"
     static let ftpAccount = "ftp-camp"
     static let blowfishAccount = "phpmyadmin-blowfish"
 
     static func set(account: String, password: String) throws {
-        let savedFallback = saveFallback(account: account, password: password)
-        var keychainError: Error?
-        do {
-            try setKeychainOnly(account: account, password: password)
-        } catch {
-            keychainError = error
-        }
-        if !savedFallback, let keychainError {
-            throw keychainError
-        }
+        var stored = try load()
+        stored[account] = password
+        try save(stored)
     }
 
     static func get(account: String) -> String? {
-        // 1. Try file fallback (.credentials) first: fastest, secure, never hangs on Keychain dialogs
-        let fallback = loadFallbackCredentials()
-        if let stored = fallback[account], !stored.isEmpty {
-            return stored
+        if let stored = try? load(), let value = stored[account], !value.isEmpty {
+            return value
         }
-
-        // 2. Fallback for MariaDB root password: read from camp-web.php
-        if account == databaseAccount, let webPassword = readDatabasePasswordFromWebConfig() {
-            saveFallback(account: account, password: webPassword)
-            return webPassword
+        // Migrate passwords from older builds: the database password from
+        // camp-web.php, then anything left in the login Keychain.
+        var recovered: String?
+        if account == databaseAccount {
+            recovered = readDatabasePasswordFromWebConfig()
         }
-
-        // 3. Try Keychain without prompting the user for UI interaction
-        if let keychainPassword = getFromKeychain(account: account) {
-            saveFallback(account: account, password: keychainPassword)
-            return keychainPassword
+        if recovered == nil {
+            recovered = legacyKeychainPassword(account: account)
         }
-
-        return nil
+        if let recovered {
+            try? set(account: account, password: recovered)
+        }
+        return recovered
     }
 
-    private static func getFromKeychain(account: String) -> String? {
+    /// The phpMyAdmin cookie secret, generated and stored on first use so it
+    /// stays the same across config rewrites.
+    static func blowfishSecret() throws -> String {
+        if let existing = get(account: blowfishAccount) { return existing }
+        let secret = try Secrets.password(length: 32)
+        try set(account: blowfishAccount, password: secret)
+        return secret
+    }
+
+    static func remove(account: String) throws {
+        var stored = try load()
+        guard stored.removeValue(forKey: account) != nil else { return }
+        try save(stored)
+    }
+
+    private static func load() throws -> [String: String] {
+        let url = StackLayout.credentials
+        guard FileManager.default.fileExists(atPath: url.path) else { return [:] }
+        try restrictPermissions(url)
+        let data = try Data(contentsOf: url)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: String] else {
+            throw StackError.message("\(url.path) is not a valid Camp credentials file.")
+        }
+        return json
+    }
+
+    private static func save(_ stored: [String: String]) throws {
+        let data = try JSONSerialization.data(withJSONObject: stored, options: [.prettyPrinted, .sortedKeys])
+        let url = StackLayout.credentials
+        let manager = FileManager.default
+        try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Create the file 0600 before any secret is written into it.
+        if !manager.fileExists(atPath: url.path) {
+            guard manager.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+                throw StackError.message("Camp could not create \(url.path).")
+            }
+        }
+        try restrictPermissions(url)
+        try data.write(to: url, options: .atomic)
+        try restrictPermissions(url)
+    }
+
+    private static func restrictPermissions(_ url: URL) throws {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        if (attributes[.posixPermissions] as? NSNumber)?.intValue != 0o600 {
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+    }
+
+    private static func legacyKeychainPassword(account: String) -> String? {
         let context = LAContext()
         context.interactionNotAllowed = true
         let query: [String: Any] = [
@@ -148,53 +196,6 @@ enum KeychainStore {
             return password
         }
         return nil
-    }
-
-    private static func setKeychainOnly(account: String, password: String) throws {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
-        var add = query
-        add[kSecValueData as String] = Data(password.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(add as CFDictionary, nil)
-        guard status == errSecSuccess else { throw StackError.keychain(status) }
-    }
-
-    @discardableResult
-    private static func saveFallback(account: String, password: String) -> Bool {
-        var dict = loadFallbackCredentials()
-        dict[account] = password
-        guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys]) else {
-            return false
-        }
-        let url = StackLayout.credentials
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: url.path) {
-                try data.write(to: url, options: .atomic)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-            } else {
-                guard FileManager.default.createFile(atPath: url.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-                    return false
-                }
-            }
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    private static func loadFallbackCredentials() -> [String: String] {
-        let url = StackLayout.credentials
-        guard let data = try? Data(contentsOf: url),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
-            return [:]
-        }
-        return json
     }
 
     private static func readDatabasePasswordFromWebConfig() -> String? {
