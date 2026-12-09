@@ -7,6 +7,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
 source "$ROOT/stack/versions.env"
+# shellcheck source=../stack/sources.sh
+source "$ROOT/stack/sources.sh"
 
 PREFIX="/opt/camp"
 DATA="/Library/Application Support/Camp"
@@ -107,15 +109,22 @@ ensure_dirs() {
   osascript -e "do shell script \"$cmd\" with administrator privileges"
 }
 
-fetch() {
-  local url="$1" name="$2"
-  if [[ -f "$CACHE/$name" ]]; then
-    echo "cached $name"
-    return
+# fetch_source ID downloads one pinned archive into the cache, checks its
+# SHA-256 (cached copies too) and leaves its file name in SOURCE_FILE.
+fetch_source() {
+  camp_source "$1"
+  local cached="$CACHE/$SOURCE_FILE"
+  if [[ -f "$cached" ]]; then
+    echo "cached $SOURCE_FILE"
+  else
+    echo "fetch $SOURCE_FILE"
+    curl -fL --retry 5 --retry-delay 2 -o "$cached.partial" "$SOURCE_URL"
+    mv "$cached.partial" "$cached"
   fi
-  echo "fetch $name"
-  curl -fL --retry 5 --retry-delay 2 -o "$CACHE/$name.partial" "$url"
-  mv "$CACHE/$name.partial" "$CACHE/$name"
+  if ! camp_verify_source "$cached" "$SOURCE_SHA256" "$SOURCE_FILE"; then
+    rm -f "$cached"
+    return 1
+  fi
 }
 
 unpack() {
@@ -140,7 +149,7 @@ install_phpmyadmin() {
     archive="$bundled"
   else
     mkdir -p "$CACHE"
-    fetch "https://files.phpmyadmin.net/phpMyAdmin/${PHPMYADMIN_VERSION}/phpMyAdmin-${PHPMYADMIN_VERSION}-all-languages.tar.xz" "phpmyadmin-${PHPMYADMIN_VERSION}.tar.xz"
+    fetch_source phpmyadmin
   fi
   local unpack_dir="$DATA/tmp/phpmyadmin-unpack"
   local inner
@@ -188,8 +197,8 @@ cmake_install() {
 ensure_dirs
 
 if [[ ! -x "$PREFIX/bin/bison" ]]; then
-  fetch "https://ftp.gnu.org/gnu/bison/bison-${BISON_VERSION}.tar.gz" "bison-${BISON_VERSION}.tar.gz"
-  dir="$(unpack "bison-${BISON_VERSION}.tar.gz")"
+  fetch_source bison
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./configure --prefix="$PREFIX"
   make -j "$JOBS"
@@ -199,8 +208,8 @@ if [[ ! -x "$PREFIX/bin/bison" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/bin/openssl" ]]; then
-  fetch "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz" "openssl-${OPENSSL_VERSION}.tar.gz"
-  dir="$(unpack "openssl-${OPENSSL_VERSION}.tar.gz")"
+  fetch_source openssl
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./Configure "$OPENSSL_TARGET" shared no-tests zlib --prefix="$PREFIX" --libdir=lib --openssldir="$PREFIX/ssl"
   make -j "$JOBS"
@@ -209,8 +218,8 @@ if [[ ! -x "$PREFIX/bin/openssl" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/bin/apr-1-config" ]]; then
-  fetch "https://archive.apache.org/dist/apr/apr-${APR_VERSION}.tar.gz" "apr-${APR_VERSION}.tar.gz"
-  dir="$(unpack "apr-${APR_VERSION}.tar.gz")"
+  fetch_source apr
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./configure --prefix="$PREFIX"
   make -j "$JOBS"
@@ -219,9 +228,9 @@ if [[ ! -x "$PREFIX/bin/apr-1-config" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/bin/apu-1-config" ]]; then
-  fetch "https://archive.apache.org/dist/apr/apr-util-${APR_UTIL_VERSION}.tar.gz" "apr-util-${APR_UTIL_VERSION}.tar.gz"
+  fetch_source apr-util
   rm -rf "$SRC/apr-util-${APR_UTIL_VERSION}"
-  dir="$(unpack "apr-util-${APR_UTIL_VERSION}.tar.gz")"
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   SDK="$(xcrun --show-sdk-path)"
   ./configure --prefix="$PREFIX" --with-apr="$PREFIX" --with-openssl="$PREFIX" --with-expat="$SDK/usr"
@@ -231,8 +240,8 @@ if [[ ! -x "$PREFIX/bin/apu-1-config" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/bin/pcre2-config" ]]; then
-  fetch "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-${PCRE2_VERSION}/pcre2-${PCRE2_VERSION}.tar.gz" "pcre2-${PCRE2_VERSION}.tar.gz"
-  dir="$(unpack "pcre2-${PCRE2_VERSION}.tar.gz")"
+  fetch_source pcre2
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./configure --prefix="$PREFIX" --enable-jit --enable-shared --disable-static
   make -j "$JOBS"
@@ -241,20 +250,20 @@ if [[ ! -x "$PREFIX/bin/pcre2-config" ]]; then
 fi
 
 if [[ ! -f "$PREFIX/lib/libpng.dylib" && ! -f "$PREFIX/lib/libpng16.dylib" ]]; then
-  fetch "https://github.com/pnggroup/libpng/archive/refs/tags/v${LIBPNG_VERSION}.tar.gz" "libpng-${LIBPNG_VERSION}.tar.gz"
-  dir="$(unpack "libpng-${LIBPNG_VERSION}.tar.gz")"
+  fetch_source libpng
+  dir="$(unpack "$SOURCE_FILE")"
   cmake_install "$SRC/$dir" -DPNG_SHARED=ON -DPNG_STATIC=OFF -DPNG_TESTS=OFF
 fi
 
 if [[ ! -f "$PREFIX/lib/libjpeg.dylib" ]]; then
-  fetch "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${LIBJPEG_VERSION}/libjpeg-turbo-${LIBJPEG_VERSION}.tar.gz" "libjpeg-turbo-${LIBJPEG_VERSION}.tar.gz"
-  dir="$(unpack "libjpeg-turbo-${LIBJPEG_VERSION}.tar.gz")"
+  fetch_source libjpeg
+  dir="$(unpack "$SOURCE_FILE")"
   cmake_install "$SRC/$dir" -DENABLE_SHARED=ON -DENABLE_STATIC=OFF -DWITH_JPEG8=ON
 fi
 
 if [[ ! -f "$PREFIX/lib/libfreetype.dylib" ]]; then
-  fetch "https://download.savannah.gnu.org/releases/freetype/freetype-${FREETYPE_VERSION}.tar.xz" "freetype-${FREETYPE_VERSION}.tar.xz"
-  dir="$(unpack "freetype-${FREETYPE_VERSION}.tar.xz")"
+  fetch_source freetype
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./configure --prefix="$PREFIX" --enable-freetype-config --without-harfbuzz --without-brotli --without-png
   make -j "$JOBS"
@@ -263,14 +272,14 @@ if [[ ! -f "$PREFIX/lib/libfreetype.dylib" ]]; then
 fi
 
 if [[ ! -f "$PREFIX/lib/libzip.dylib" ]]; then
-  fetch "https://github.com/nih-at/libzip/archive/refs/tags/v${LIBZIP_VERSION}.tar.gz" "libzip-${LIBZIP_VERSION}.tar.gz"
-  dir="$(unpack "libzip-${LIBZIP_VERSION}.tar.gz")"
+  fetch_source libzip
+  dir="$(unpack "$SOURCE_FILE")"
   cmake_install "$SRC/$dir" -DBUILD_TOOLS=OFF -DBUILD_REGRESS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_DOC=OFF -DENABLE_OPENSSL=ON -DOPENSSL_ROOT_DIR="$PREFIX" -DENABLE_ZSTD=OFF
 fi
 
 if [[ ! -x "$PREFIX/bin/httpd" ]]; then
-  fetch "https://archive.apache.org/dist/httpd/httpd-${HTTPD_VERSION}.tar.gz" "httpd-${HTTPD_VERSION}.tar.gz"
-  dir="$(unpack "httpd-${HTTPD_VERSION}.tar.gz")"
+  fetch_source httpd
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./configure \
     --prefix="$PREFIX" \
@@ -295,10 +304,8 @@ fi
 if [[ ! -f "$PREFIX/lib/.camp-icu-ids" ]]; then
   rm -f "$PREFIX"/lib/libicu* "$PREFIX"/lib/pkgconfig/icu*.pc
   rm -rf "$PREFIX/include/unicode" "$PREFIX/lib/icu" "$SRC/icu"
-  icu_tag="${ICU_VERSION//./-}"
-  icu_file="icu4c-${ICU_VERSION//./_}-src.tgz"
-  fetch "https://github.com/unicode-org/icu/releases/download/release-${icu_tag}/${icu_file}" "$icu_file"
-  dir="$(unpack "$icu_file")"
+  fetch_source icu
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir/source" >/dev/null
   LDFLAGS="$LDFLAGS -Wl,-headerpad_max_install_names" \
     ./configure --prefix="$PREFIX" --disable-samples --disable-tests --enable-rpath
@@ -310,9 +317,9 @@ if [[ ! -f "$PREFIX/lib/.camp-icu-ids" ]]; then
 fi
 
 if [[ ! -f "$PREFIX/lib/libonig.dylib" ]]; then
-  fetch "https://github.com/kkos/oniguruma/releases/download/v${ONIG_VERSION}/onig-${ONIG_VERSION}.tar.gz" "onig-${ONIG_VERSION}.tar.gz"
+  fetch_source onig
   rm -rf "$SRC/onig-${ONIG_VERSION}"
-  dir="$(unpack "onig-${ONIG_VERSION}.tar.gz")"
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./configure --prefix="$PREFIX" --enable-shared --disable-static
   make -j "$JOBS"
@@ -321,9 +328,9 @@ if [[ ! -f "$PREFIX/lib/libonig.dylib" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/bin/php" ]]; then
-  fetch "https://www.php.net/distributions/php-${PHP_VERSION}.tar.gz" "php-${PHP_VERSION}.tar.gz"
+  fetch_source php
   rm -rf "$SRC/php-${PHP_VERSION}"
-  dir="$(unpack "php-${PHP_VERSION}.tar.gz")"
+  dir="$(unpack "$SOURCE_FILE")"
   export PKG_CONFIG_PATH="$PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
   export DYLD_LIBRARY_PATH="$PREFIX/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
   export LDFLAGS="-L$PREFIX/lib -Wl,-rpath,$PREFIX/lib"
@@ -355,8 +362,8 @@ if [[ ! -x "$PREFIX/bin/php" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/bin/perl" ]]; then
-  fetch "https://www.cpan.org/src/5.0/perl-${PERL_VERSION}.tar.gz" "perl-${PERL_VERSION}.tar.gz"
-  dir="$(unpack "perl-${PERL_VERSION}.tar.gz")"
+  fetch_source perl
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   ./Configure -des -Dprefix="$PREFIX" -Dvendorprefix="$PREFIX" -Duseshrplib -Dusethreads -Accflags="-O2"
   make -j "$JOBS"
@@ -365,8 +372,8 @@ if [[ ! -x "$PREFIX/bin/perl" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/sbin/mariadbd" && ! -x "$PREFIX/bin/mariadbd" ]]; then
-  fetch "https://archive.mariadb.org/mariadb-${MARIADB_VERSION}/source/mariadb-${MARIADB_VERSION}.tar.gz" "mariadb-${MARIADB_VERSION}.tar.gz"
-  dir="$(unpack "mariadb-${MARIADB_VERSION}.tar.gz")"
+  fetch_source mariadb
+  dir="$(unpack "$SOURCE_FILE")"
   hash -r
   sdkroot="$(xcrun --show-sdk-path)"
   mkdir -p "$SRC/zlib-include"
@@ -412,9 +419,9 @@ if [[ ! -x "$PREFIX/sbin/mariadbd" && ! -x "$PREFIX/bin/mariadbd" ]]; then
 fi
 
 if [[ ! -x "$PREFIX/sbin/proftpd" && ! -x "$PREFIX/bin/proftpd" ]] || [[ ! -f "$PROFTPD_PATCH_MARKER" ]]; then
-  fetch "https://github.com/proftpd/proftpd/archive/refs/tags/v${PROFTPD_VERSION}.tar.gz" "proftpd-${PROFTPD_VERSION}.tar.gz"
+  fetch_source proftpd
   rm -rf "$SRC/proftpd-${PROFTPD_VERSION}"
-  dir="$(unpack "proftpd-${PROFTPD_VERSION}.tar.gz")"
+  dir="$(unpack "$SOURCE_FILE")"
   pushd "$SRC/$dir" >/dev/null
   patch -p1 < "$ROOT/patches/proftpd-auth-file-bcrypt.patch"
   ./configure \
