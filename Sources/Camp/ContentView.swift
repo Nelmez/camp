@@ -240,6 +240,8 @@ struct ContentView: View {
             LogsView()
         case .health:
             HealthView()
+        case .share:
+            ShareView()
         case .settings:
             SettingsView()
         }
@@ -788,6 +790,7 @@ struct SettingsView: View {
                 Button("PHP config") { model.openConfig("php.ini") }
                 Button("FTP config") { model.openConfig("proftpd.conf") }
             }
+            ShareSettingsSection()
             Text("Apache HTTP Server is Apache License 2.0. PHP is the PHP License. MariaDB, ProFTPD, and phpMyAdmin are GPL. Camp starts them as separate programs and does not link their libraries. Perl is the Artistic License and the GPL.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)

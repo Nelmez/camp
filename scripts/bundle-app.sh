@@ -63,6 +63,8 @@ cat > "$APP/Contents/Info.plist" << 'EOF'
   </array>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Camp Share lets phones and computers on your network send and download files. It is off until you turn it on in Settings.</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
