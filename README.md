@@ -10,6 +10,7 @@ Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and p
 
 - **Native macOS Experience:** SwiftUI control panel and menu bar extra to start, stop, and restart services individually or all at once, with live CPU and memory use per service.
 - **Multiple Projects:** Create isolated projects, each with its own document root, its own MariaDB data directory, and its own set of enabled services. Switching projects reconfigures Apache, MariaDB, and ProFTPD and stops services the new project doesn't use.
+- **Snapshots:** Save a project's web files and database together in one click, then roll back to any snapshot. Restoring saves the current state first, so a restore can be undone too.
 - **Health Dashboard:** Live CPU and memory graphs for each service over the last five minutes, MariaDB's slow queries (over 1 second), and alerts in the app, the menu bar, and (if you turn them on in Settings) macOS notifications when a service stays busy, uses too much memory, or MariaDB logs a burst of slow queries. The limits are adjustable.
 - **Request Inspector:** Turn on recording in Settings or the Requests section to see every PHP request to your sites live, with its request and response headers, status, time taken, peak memory, and the SQL it ran (matched from MariaDB's general log by the connections the request opened). It is off by default because it slows pages a little and grows the logs. Authorization headers are hidden and phpMyAdmin requests are skipped.
 - **Database Import and Export:** Drop a `.sql`, `.sql.gz` or `.zip` dump on the Database tab to load it into the active project's MariaDB, with a progress bar and a plain-language error if it fails. Export any database back to `.sql` or `.sql.gz`. phpMyAdmin stays available for everything else.
@@ -73,6 +74,16 @@ Each project gets its own folder and can turn services on or off:
 
 Only one project is active at a time. Its `htdocs` folder is Apache's document root, so the active project is always served at `http://127.0.0.1:8080/`.
 
+### Snapshots
+
+A snapshot saves a project's `htdocs` folder and its database at the same moment. Take one in the **Snapshots** section (or **Take Snapshot** in the project menu) before a risky plugin update or migration, and restore it if things go wrong.
+
+- While the project's MariaDB is running, Camp saves its databases with `mariadb-dump --single-transaction`, so the site keeps working. The `mysql` system database is left out, so restoring never changes Camp's root password; database users your app created are not part of a dump.
+- While MariaDB is stopped, Camp copies the whole data folder instead.
+- Restoring first takes an automatic snapshot of the current state, then puts the files and database back. Databases created after the snapshot are dropped. A dump can only be restored into the active project.
+
+Snapshots are kept until you delete them. Deleting a project with `--trash` (or the Trash option in the app) moves its snapshots to the Trash too.
+
 If you used Camp before projects existed, the main window offers to import your existing `htdocs` and database as a project, and the CLI imports it automatically as a project named `default`.
 
 ---
@@ -97,6 +108,7 @@ Camp separates the application and server binaries from your data:
 - **Data root:** `/Library/Application Support/Camp/`
   - `projects/<id>/htdocs`: a project's document root
   - `projects/<id>/mysql`: a project's MariaDB data
+  - `snapshots/<id>/<snapshot>`: a project's snapshots (`files.tar.gz` plus `database.sql.gz` or `mysql.tar.gz`)
   - `projects.json`: the project list and the active project
   - `conf/`: generated `httpd.conf`, `my.cnf`, `php.ini`, and `proftpd.conf`
   - `logs/`: Apache, MariaDB, and ProFTPD logs
@@ -155,6 +167,24 @@ camp project delete <name-or-id> [--trash]
 ```
 
 Without feature flags, the template decides which services are on: `blank` and `php` enable Apache, `wordpress` adds MariaDB, and `phpmyadmin` adds MariaDB and phpMyAdmin. `--phpmyadmin` turns on Apache and MariaDB as well. Without `--trash`, `delete` leaves the project folder on disk.
+
+### Snapshots
+
+```sh
+# List the active project's snapshots, newest first
+camp snapshot list
+
+# Save the web files and database, with an optional label
+camp snapshot create "Before plugin update"
+
+# Roll back (the current state is saved as an automatic snapshot first)
+camp snapshot restore <snapshot-id|latest>
+
+# Delete a snapshot
+camp snapshot delete <snapshot-id>
+```
+
+Every snapshot command takes `--project <name-or-id>` to act on a project other than the active one.
 
 ### Databases
 

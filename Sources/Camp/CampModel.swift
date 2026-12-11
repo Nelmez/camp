@@ -30,6 +30,9 @@ final class CampModel: ObservableObject {
     @Published var activeProject: CampProject?
     @Published var hasProjects = false
     @Published var projectSwitchStatus: String?
+    @Published var snapshots: [ProjectSnapshot] = []
+    /// Shown while a snapshot is being saved or restored.
+    @Published var snapshotStatus: String?
 
     // Health
     @Published var health = HealthHistory()
@@ -98,6 +101,7 @@ final class CampModel: ObservableObject {
         if active.features.apache { sections.append(.web) }
         if active.features.mariadb { sections.append(.database) }
         if active.features.ftp { sections.append(.ftp) }
+        sections.append(.snapshots)
         if active.features.apache { sections.append(.requests) }
         sections.append(.logs)
         sections.append(.health)
@@ -112,6 +116,73 @@ final class CampModel: ObservableObject {
         activeProject = ProjectManager.shared.getActiveProject(in: config)
         hasProjects = !projects.isEmpty
         validateCurrentSection()
+        refreshSnapshots()
+    }
+
+    func refreshSnapshots() {
+        guard let active = activeProject else {
+            snapshots = []
+            return
+        }
+        snapshots = SnapshotStore().list(projectId: active.id)
+    }
+
+    func takeSnapshot(label: String = "") {
+        guard let project = activeProject else { return }
+        run {
+            let current = self.settings
+            self.snapshotStatus = "Saving a snapshot of \(project.name)…"
+            do {
+                let saved = try await Task.detached {
+                    try SnapshotManager(settings: current).create(for: project, label: label)
+                }.value
+                self.snapshotStatus = nil
+                self.refreshSnapshots()
+                self.notice = "Saved snapshot “\(saved.title)” (\(saved.contentSummary.lowercased()), \(saved.formattedSize))."
+            } catch {
+                self.snapshotStatus = nil
+                self.refreshSnapshots()
+                throw error
+            }
+        }
+    }
+
+    func restoreSnapshot(_ target: ProjectSnapshot) {
+        guard let project = activeProject, project.id == target.projectId else { return }
+        run {
+            let current = self.settings
+            self.snapshotStatus = "Restoring \(project.name) to “\(target.title)”…"
+            do {
+                let safety = try await Task.detached {
+                    try SnapshotManager(settings: current).restore(target, to: project)
+                }.value
+                self.snapshotStatus = nil
+                self.refreshSnapshots()
+                self.notice = "Restored “\(target.title)”. The state before it is saved as “\(safety.title)”."
+            } catch {
+                self.snapshotStatus = nil
+                self.refreshSnapshots()
+                throw error
+            }
+        }
+    }
+
+    func deleteSnapshot(_ target: ProjectSnapshot) {
+        run {
+            try await Task.detached {
+                try SnapshotStore().delete(target)
+            }.value
+            self.refreshSnapshots()
+            self.notice = "Deleted snapshot “\(target.title)”."
+        }
+    }
+
+    func revealSnapshots() {
+        guard let active = activeProject else { return }
+        let folder = SnapshotStore().folder(forProject: active.id)
+        if FileManager.default.fileExists(atPath: folder.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+        }
     }
 
     func validateCurrentSection() {

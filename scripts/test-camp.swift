@@ -437,6 +437,73 @@ func testProjectSystem() {
     }
 }
 
+func testSnapshots() {
+    print("\n--- Test: Project Snapshots ---")
+    let mgr = ProjectManager.shared
+    let settings = CampSettings.load()
+    let controller = ServiceController()
+    let previousActive = mgr.load().activeProjectId
+    guard let client = StackLayout.binary(["bin/mariadb", "bin/mysql"]) else {
+        assert(false, "mariadb client not found")
+        return
+    }
+    func sql(_ statement: String) -> ShellResult {
+        let password = CredentialStore.get(account: CredentialStore.databaseAccount) ?? ""
+        return Shell.run(executable: client.path, arguments: [
+            "--socket=\(StackLayout.mysqlSocket.path)", "-u", "root", "--password=\(password)", "-N", "-B", "-e", statement,
+        ])
+    }
+
+    do {
+        let project = try mgr.createProject(
+            name: "Snapshot Test \(UUID().uuidString.prefix(4))",
+            features: ProjectFeatures(apache: false, mariadb: true, phpMyAdmin: false, ftp: false),
+            template: .php,
+            settings: settings
+        )
+        defer {
+            try? mgr.deleteProject(id: project.id, moveToTrash: true, settings: settings, controller: controller)
+            if let previousActive, previousActive != project.id {
+                _ = try? mgr.switchProject(to: previousActive, settings: settings, controller: controller)
+            }
+        }
+        _ = try mgr.switchProject(to: project.id, settings: settings, controller: controller)
+        let snapshots = SnapshotManager(settings: settings, controller: controller)
+        let index = project.htdocsUrl.appendingPathComponent("index.php")
+
+        // 1. Running server: database is dumped.
+        assert(sql("CREATE DATABASE snaptest; CREATE TABLE snaptest.t (v INT); INSERT INTO snaptest.t VALUES (1);").status == 0, "Created test database")
+        try "before".write(to: index, atomically: true, encoding: .utf8)
+        let first = try snapshots.create(for: project, label: "first")
+        assert(first.database == .dump && first.databases.contains("snaptest"), "Running MariaDB is captured as a dump (\(first.database), \(first.databases))")
+
+        try "after".write(to: index, atomically: true, encoding: .utf8)
+        _ = sql("INSERT INTO snaptest.t VALUES (2); CREATE DATABASE snapextra;")
+        let safety = try snapshots.restore(first, to: project)
+        assert(safety.kind == .automatic, "Restore takes an automatic snapshot first")
+        assert((try? String(contentsOf: index, encoding: .utf8)) == "before", "Restore puts web files back")
+        assert(sql("SELECT COUNT(*) FROM snaptest.t").stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "1", "Restore puts table rows back")
+        assert(!sql("SHOW DATABASES").stdout.contains("snapextra"), "Restore drops databases created after the snapshot")
+
+        // 2. Stopped server: data folder is copied and swapped back.
+        controller.stop(.mariadb, settings: settings)
+        let second = try snapshots.create(for: project, label: "stopped")
+        assert(second.database == .dataFolder, "Stopped MariaDB is captured as its data folder")
+        try controller.start(.mariadb, settings: settings)
+        try StackBootstrap().waitForDatabase(port: settings.mariadbPort)
+        _ = sql("DROP DATABASE snaptest;")
+        _ = try snapshots.restore(second, to: project)
+        assert(controller.status(.mariadb, settings: settings) == .running, "MariaDB runs again after a data folder restore")
+        assert(sql("SELECT COUNT(*) FROM snaptest.t").stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "1", "Data folder restore brings the database back")
+
+        // 3. Delete.
+        try snapshots.delete(second)
+        assert(!snapshots.list(for: project).contains(where: { $0.id == second.id }), "Deleted snapshot is gone from the list")
+    } catch {
+        assert(false, "Snapshot test threw error: \(error)")
+    }
+}
+
 func testDatabaseImportExport() {
     print("\n--- Test: Database import and export ---")
     let controller = ServiceController()
@@ -518,6 +585,7 @@ enum CampTests {
         testProFTPDLifecycleAndLogin()
         testServiceMetrics()
         testProjectSystem()
+        testSnapshots()
 
         finish()
     }

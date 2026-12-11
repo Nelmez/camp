@@ -5,7 +5,7 @@ import CampCore
 enum CampMain {
     static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        let commands: Set<String> = ["status", "bootstrap", "rewrite", "start", "stop", "passwords", "project", "projects", "db", "database", "help", "--help", "-h"]
+        let commands: Set<String> = ["status", "bootstrap", "rewrite", "start", "stop", "passwords", "project", "projects", "snapshot", "snapshots", "db", "database", "help", "--help", "-h"]
         if let command = arguments.first, commands.contains(command) {
             runCampCTL(arguments)
         }
@@ -192,6 +192,8 @@ private func runCampCTL(_ arguments: [String]) -> Never {
             default:
                 print("usage: Camp project list|current|switch <name-or-id>|create <name> [--apache] [--mariadb] [--phpmyadmin] [--ftp]|delete <name-or-id> [--trash]")
             }
+        case "snapshot", "snapshots":
+            try runSnapshotCommand(Array(arguments.dropFirst()), settings: settings, controller: controller)
         case "start", "stop":
             let name = arguments.count > 1 ? arguments[1] : "all"
             let targets: [CampService] = name == "all" ? Array(CampService.allCases) : [service(named: name)].compactMap { $0 }
@@ -232,15 +234,111 @@ private func runCampCTL(_ arguments: [String]) -> Never {
             print("database \(CredentialStore.get(account: CredentialStore.databaseAccount) ?? "")")
             print("ftp \(CredentialStore.get(account: CredentialStore.ftpAccount) ?? "")")
         case "help", "--help", "-h":
-            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|db [list|import|export]")
+            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|snapshot [list|create|restore|delete]|db [list|import|export]")
         default:
-            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|db [list|import|export]")
+            print("usage: Camp status|bootstrap|rewrite|start|stop|passwords|project [list|current|switch|create|delete]|snapshot [list|create|restore|delete]|db [list|import|export]")
         }
     } catch {
         fputs(error.localizedDescription + "\n", stderr)
         exit(1)
     }
     exit(0)
+}
+
+private let snapshotUsage = """
+usage: Camp snapshot list [--project <name-or-id>]
+       Camp snapshot create [label] [--project <name-or-id>]
+       Camp snapshot restore <snapshot-id|latest> [--project <name-or-id>]
+       Camp snapshot delete <snapshot-id> [--project <name-or-id>]
+Snapshots save a project's web files and database together. The active
+project is used unless --project names another. Restore first saves the
+current state as an automatic snapshot, so it can be undone.
+"""
+
+private func runSnapshotCommand(_ arguments: [String], settings: CampSettings, controller: ServiceController) throws {
+    let sub = arguments.first ?? "list"
+    var positional: [String] = []
+    var projectTarget: String?
+    var index = 1
+    while index < arguments.count {
+        let item = arguments[index]
+        if item == "--project", index + 1 < arguments.count {
+            projectTarget = arguments[index + 1]
+            index += 2
+            continue
+        }
+        if item.hasPrefix("--project=") {
+            projectTarget = String(item.dropFirst("--project=".count))
+        } else if item == "-h" || item == "--help" {
+            print(snapshotUsage)
+            return
+        } else if item.hasPrefix("--") {
+            fputs("Unknown option \(item)\n\(snapshotUsage)\n", stderr)
+            exit(2)
+        } else {
+            positional.append(item)
+        }
+        index += 1
+    }
+
+    let config = ProjectManager.shared.load()
+    let project: CampProject
+    if let projectTarget {
+        guard let match = config.projects.first(where: {
+            $0.id.lowercased() == projectTarget.lowercased() || $0.name.localizedCaseInsensitiveCompare(projectTarget) == .orderedSame
+        }) else {
+            throw StackError.message("Project '\(projectTarget)' not found.")
+        }
+        project = match
+    } else {
+        guard let active = ProjectManager.shared.getActiveProject(in: config) else {
+            throw StackError.message("No active project. Create one with: Camp project create <name>")
+        }
+        project = active
+    }
+
+    let manager = SnapshotManager(settings: settings, controller: controller)
+    func describe(_ snapshot: ProjectSnapshot) -> String {
+        var parts = [snapshot.id, snapshot.formattedDate, snapshot.formattedSize, snapshot.contentSummary]
+        if snapshot.kind == .automatic { parts.append("auto") }
+        if !snapshot.label.isEmpty { parts.append("“\(snapshot.label)”") }
+        return parts.joined(separator: "  ")
+    }
+
+    switch sub {
+    case "list", "ls":
+        let snapshots = manager.list(for: project)
+        if snapshots.isEmpty {
+            print("No snapshots of '\(project.name)' yet. Take one with: Camp snapshot create [label]")
+        } else {
+            print("Snapshots of '\(project.name)' (newest first):")
+            for snapshot in snapshots { print("  " + describe(snapshot)) }
+        }
+    case "create", "take", "save":
+        let label = positional.joined(separator: " ")
+        print("Saving a snapshot of '\(project.name)'…")
+        let snapshot = try manager.create(for: project, label: label)
+        print("Saved snapshot \(describe(snapshot))")
+    case "restore", "rollback":
+        guard let id = positional.first else {
+            fputs("Missing snapshot id.\n\(snapshotUsage)\n", stderr)
+            exit(1)
+        }
+        let snapshot = try manager.store.find(id, projectId: project.id)
+        print("Restoring '\(project.name)' to snapshot \(snapshot.id) (\(snapshot.title))…")
+        let safety = try manager.restore(snapshot, to: project)
+        print("Restored. The state before the restore is saved as snapshot \(safety.id).")
+    case "delete", "rm":
+        guard let id = positional.first else {
+            fputs("Missing snapshot id.\n\(snapshotUsage)\n", stderr)
+            exit(1)
+        }
+        let snapshot = try manager.store.find(id, projectId: project.id)
+        try manager.delete(snapshot)
+        print("Deleted snapshot \(snapshot.id) of '\(project.name)'.")
+    default:
+        print(snapshotUsage)
+    }
 }
 
 private let databaseUsage = """
