@@ -34,6 +34,16 @@ final class CampModel: ObservableObject {
     /// Shown while a snapshot is being saved or restored.
     @Published var snapshotStatus: String?
 
+    // Camp Share state (methods in CampModel+Share.swift)
+    @Published var share: ShareSettings
+    @Published var shareStatus: ShareServer.Status = .stopped
+    @Published var shareBaseURL: URL?
+    @Published var shareDropURL: URL?
+    @Published var shareLinks: [CampCore.ShareLink] = []
+    @Published var lastShareLinkURL: URL?
+    let shareStore = ShareLinkStore()
+    lazy var shareServer: ShareServer = makeShareServer()
+
     // Database import and export (see DatabaseTransferModel.swift)
     @Published var databases: [String] = []
     @Published var importRequest: DatabaseImportRequest?
@@ -45,13 +55,15 @@ final class CampModel: ObservableObject {
 
     init() {
         settings = CampSettings.load()
+        share = ShareSettings.load()
         stackInstalled = StackLayout.installed
         refreshProjects()
+        startShareIfEnabled()
     }
 
     var availableSections: [CampSection] {
         guard let active = activeProject else {
-            return CampSection.allCases
+            return CampSection.allCases.filter { $0 != .share || share.enabled }
         }
         var sections: [CampSection] = []
         if active.features.apache { sections.append(.web) }
@@ -59,6 +71,7 @@ final class CampModel: ObservableObject {
         if active.features.ftp { sections.append(.ftp) }
         sections.append(.snapshots)
         sections.append(.logs)
+        if share.enabled { sections.append(.share) }
         sections.append(.settings)
         return sections
     }
@@ -183,6 +196,7 @@ final class CampModel: ObservableObject {
     }
 
     func refresh() {
+        refreshShare()
         stackInstalled = StackLayout.installed
         guard stackInstalled, !refreshing else { return }
         refreshing = true
@@ -507,7 +521,7 @@ final class CampModel: ObservableObject {
         CredentialStore.get(account: CredentialStore.ftpAccount) ?? ""
     }
 
-    private func copy(_ value: String?) {
+    func copy(_ value: String?) {
         guard let value, !value.isEmpty else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
@@ -519,7 +533,7 @@ final class CampModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
-    private func run(_ work: @escaping @MainActor () async throws -> Void) {
+    func run(_ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
         errorMessage = nil

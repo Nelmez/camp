@@ -22,6 +22,7 @@ Camp packages and manages Apache HTTP Server, PHP, MariaDB, Perl, ProFTPD, and p
   - **phpMyAdmin 5.2** (pre-installed and pre-configured)
 - **User-Space & Rootless:** Services run as your user on ports above 1024, without `sudo`.
 - **Zero-Config Bootstrap:** Creates configuration files, initializes MariaDB, and stores generated credentials in a file only your account can read on first launch.
+- **Camp Share (optional, off by default):** A drop folder that phones and other computers on your Wi-Fi open by scanning a QR code, plus expiring share links with an optional password and download limit.
 - **Built-in CLI:** Manage services and projects from the terminal with the same `Camp` binary.
 - **Sparkle Updates:** In-app updates via Check for Updates, delivered as EdDSA-signed zip archives.
 
@@ -82,6 +83,17 @@ A snapshot saves a project's `htdocs` folder and its database at the same moment
 Snapshots are kept until you delete them. Deleting a project with `--trash` (or the Trash option in the app) moves its snapshots to the Trash too.
 
 If you used Camp before projects existed, the main window offers to import your existing `htdocs` and database as a project, and the CLI imports it automatically as a project named `default`.
+
+---
+
+## Camp Share
+
+Camp Share is off until you turn it on in **Settings → Camp Share**. When it is off, nothing listens. When it is on:
+
+- Camp runs a small web server inside the app on port `8765` (configurable), bound only to this Mac's Wi-Fi or Ethernet address, never to `0.0.0.0` and never on the internet. Connections from outside private and link-local address ranges are closed.
+- The **Share** section shows a QR code for the drop folder (`~/Downloads/Camp Share` by default). Phones can send files to the Mac and download what is in the folder. The QR code carries an access key that changes each time Camp Share starts; the first visit swaps it for a cookie.
+- **Share links** serve one file, or a zip of a folder or the active project's site files. Each link has a random 32-character token, expires after 1 hour, 1 day, or 7 days, and can have a download limit and a password (stored as a salted PBKDF2 hash). Ten wrong passwords lock a link. Opening a link shows a page; the download itself is a button, so chat app link previews do not use up downloads.
+- Links are kept in `conf/share-links.json` (readable only by your account) and stop working whenever Camp Share is off.
 
 ---
 
