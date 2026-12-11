@@ -31,6 +31,21 @@ final class CampModel: ObservableObject {
     @Published var hasProjects = false
     @Published var projectSwitchStatus: String?
 
+    // Health
+    @Published var health = HealthHistory()
+    @Published var slowQueries: [SlowQuery] = []
+    @Published var healthAlerts: [HealthAlert] = []
+    @Published var thresholds = HealthThresholds.load() {
+        didSet {
+            guard thresholds != oldValue else { return }
+            thresholds.save()
+            evaluateHealth()
+        }
+    }
+
+    // Request inspector
+    @Published var inspectorEnabled = RequestInspector.isEnabled
+    @Published var inspectedRequests: [InspectedRequest] = []
     // Camp Share state (methods in CampModel+Share.swift)
     @Published var share: ShareSettings
     @Published var shareStatus: ShareServer.Status = .stopped
@@ -48,7 +63,11 @@ final class CampModel: ObservableObject {
     var transferJob: DatabaseTransferJob?
 
     private let controller = ServiceController()
+    private var requestsStamp: String?
+    private var loadingRequests = false
     private var refreshing = false
+    private var slowLogStamp: String?
+    private var pollTask: Task<Void, Never>?
 
     init() {
         settings = CampSettings.load()
@@ -56,6 +75,19 @@ final class CampModel: ObservableObject {
         stackInstalled = StackLayout.installed
         refreshProjects()
         startShareIfEnabled()
+        startPolling()
+    }
+
+    /// Polls service state every two seconds, also while the window is
+    /// closed, so the menu bar and health alerts stay current.
+    private func startPolling() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     var availableSections: [CampSection] {
@@ -66,7 +98,9 @@ final class CampModel: ObservableObject {
         if active.features.apache { sections.append(.web) }
         if active.features.mariadb { sections.append(.database) }
         if active.features.ftp { sections.append(.ftp) }
+        if active.features.apache { sections.append(.requests) }
         sections.append(.logs)
+        sections.append(.health)
         if share.enabled { sections.append(.share) }
         sections.append(.settings)
         return sections
@@ -129,16 +163,113 @@ final class CampModel: ObservableObject {
         stackInstalled = StackLayout.installed
         guard stackInstalled, !refreshing else { return }
         refreshing = true
+        let previousStamp = slowLogStamp
         Task.detached {
             let controller = ServiceController()
             let result = controller.allStatesAndMetrics()
+            // Only reparse the slow log when it changed since the last poll.
+            let stamp = LogFile.stamp(of: SlowQueryLog.file)
+            let slow: [SlowQuery]? = stamp != previousStamp ? SlowQueryLog.read() : nil
             await MainActor.run {
                 self.apache = result.states[.apache] ?? .stopped
                 self.mariadb = result.states[.mariadb] ?? .stopped
                 self.proftpd = result.states[.proftpd] ?? .stopped
                 self.metrics = result.metrics
+                self.health.record(result.metrics)
+                if let slow {
+                    self.slowQueries = slow
+                    self.slowLogStamp = stamp
+                }
+                self.evaluateHealth()
                 self.refreshing = false
             }
+        }
+    }
+
+    func evaluateHealth() {
+        let current = HealthMonitor.alerts(history: health, slowQueries: slowQueries, thresholds: thresholds)
+        let fresh = HealthMonitor.newAlerts(current, since: healthAlerts)
+        if current != healthAlerts {
+            healthAlerts = current
+        }
+        if thresholds.notify && !fresh.isEmpty {
+            HealthNotifier.post(fresh)
+        }
+    }
+
+    func clearSlowQueries() {
+        do {
+            try LogFile.truncate(SlowQueryLog.file)
+            slowQueries = []
+            slowLogStamp = LogFile.stamp(of: SlowQueryLog.file)
+            evaluateHealth()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshRequests(force: Bool = false) {
+        guard !loadingRequests else { return }
+        let previous = force ? nil : requestsStamp
+        loadingRequests = true
+        Task.detached {
+            let stamp = [RequestInspector.requestLog, RequestInspector.generalLog]
+                .map { LogFile.stamp(of: $0) ?? "-" }
+                .joined(separator: "|")
+            let loaded: [InspectedRequest]? = stamp != previous ? RequestInspector.load() : nil
+            await MainActor.run {
+                if let loaded {
+                    self.inspectedRequests = loaded
+                    self.requestsStamp = stamp
+                }
+                self.loadingRequests = false
+            }
+        }
+    }
+
+    /// Turns the request inspector on or off, rewrites php.ini and my.cnf,
+    /// and restarts Apache and MariaDB if they are running.
+    func setRequestInspector(_ enabled: Bool) {
+        guard enabled != inspectorEnabled else { return }
+        run {
+            try RequestInspector.setEnabled(enabled)
+            self.inspectorEnabled = enabled
+            try await self.prepareIfNeeded()
+            let snapshot = self.settings
+            let running = [CampService.mariadb, .apache].filter { self.status(for: $0) == .running }
+            for service in running {
+                await Task.detached { ServiceController().stop(service, settings: snapshot) }.value
+                try await Task.detached {
+                    try ServiceController().start(service, settings: snapshot)
+                    if service == .mariadb {
+                        try StackBootstrap().waitForDatabase(port: snapshot.mariadbPort)
+                        _ = try StackBootstrap().ensureDatabasePassword(port: snapshot.mariadbPort, settings: snapshot)
+                    }
+                }.value
+            }
+            self.notice = enabled
+                ? "Request inspector is on. Load a PHP page to see it here."
+                : "Request inspector is off."
+            self.refreshRequests(force: true)
+        }
+    }
+
+    func clearRequests() {
+        do {
+            try RequestInspector.clear()
+            inspectedRequests = []
+            refreshRequests(force: true)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func openSlowQueryLog() {
+        let url = SlowQueryLog.file
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.open(url)
+        } else {
+            notice = "MariaDB has not logged a slow query yet."
         }
     }
 
